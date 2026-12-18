@@ -1,49 +1,81 @@
 package com.castpic.ui
 
 import android.app.Application
+import android.os.Build
+import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.castpic.gallery.MediaStoreRepository
 import com.castpic.gallery.Photo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-class GalleryViewModel(app: Application) : AndroidViewModel(app) {
+class GalleryViewModel(app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app) {
 
     private val repository = MediaStoreRepository(app)
     private val allPhotos = MutableStateFlow<List<Photo>>(emptyList())
 
-    private val _album = MutableStateFlow<String?>(null)
-    /** Selected album, or null for all photos. */
-    val album: StateFlow<String?> = _album.asStateFlow()
+    /** Selected album, or null for all photos. Survives the app being killed in the background. */
+    val album: StateFlow<String?> = saved.getStateFlow(KEY_ALBUM, null)
 
     /** Album names with photo counts, biggest first. */
     val albums: StateFlow<List<Pair<String, Int>>> = allPhotos
         .map { photos -> photos.groupingBy { it.album }.eachCount().toList().sortedByDescending { it.second } }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val photos: StateFlow<List<Photo>> = combine(allPhotos, _album) { photos, album ->
-        if (album == null) photos else photos.filter { it.album == album }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** Filtered photos and their grid rows, built off the main thread. */
+    val gallery: StateFlow<GalleryEntries> = combine(allPhotos, album) { photos, album ->
+        GalleryEntries.build(if (album == null) photos else photos.filter { it.album == album })
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, GalleryEntries.EMPTY)
 
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
-    fun refresh() {
-        viewModelScope.launch {
-            allPhotos.value = repository.loadPhotos()
+    private var refreshJob: Job? = null
+    private var loadedVersion: Pair<Long, Int>? = null
+
+    /**
+     * Reloads the gallery. Cheap when nothing changed: skips the query if MediaStore's
+     * generation number is the same as last time, unless [force] (e.g. access was changed).
+     */
+    fun refresh(force: Boolean = false) {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            // Generation catches additions and edits; the count catches deletions.
+            val version = withContext(Dispatchers.IO) { mediaGeneration()?.let { it to repository.countPhotos() } }
+            if (!force && _loaded.value && version != null && version == loadedVersion) return@launch
+            val photos = repository.loadPhotos()
+            val changed = withContext(Dispatchers.Default) { photos != allPhotos.value }
+            if (changed) allPhotos.value = photos
+            loadedVersion = version
             _loaded.value = true
-            if (_album.value != null && allPhotos.value.none { it.album == _album.value }) _album.value = null
+            val selected = album.value
+            if (selected != null && photos.none { it.album == selected }) selectAlbum(null)
         }
     }
 
     fun selectAlbum(name: String?) {
-        _album.value = name
+        saved[KEY_ALBUM] = name
+    }
+
+    private fun mediaGeneration(): Long? =
+        if (Build.VERSION.SDK_INT >= 30) MediaStore.getGeneration(getApplication(), MediaStore.VOLUME_EXTERNAL_PRIMARY) else null
+
+    private companion object {
+        const val KEY_ALBUM = "album"
     }
 }

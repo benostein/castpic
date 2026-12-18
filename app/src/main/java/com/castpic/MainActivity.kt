@@ -25,9 +25,18 @@ import com.castpic.ui.CastPicTheme
 import com.castpic.ui.GalleryScreen
 import com.castpic.ui.GalleryViewModel
 import com.castpic.ui.MediaAccess
-import com.castpic.ui.GalleryEntries
 import com.castpic.ui.PhotoViewer
-import androidx.compose.foundation.layout.Box
+import com.castpic.ui.CastBarSpace
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.toSize
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,17 +60,19 @@ class MainActivity : AppCompatActivity() {
 private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val photos by vm.photos.collectAsStateWithLifecycle()
+    val gallery by vm.gallery.collectAsStateWithLifecycle()
     val albums by vm.albums.collectAsStateWithLifecycle()
     val album by vm.album.collectAsStateWithLifecycle()
     val loaded by vm.loaded.collectAsStateWithLifecycle()
+    val castState by cast.castState.collectAsStateWithLifecycle()
     val castingTo by cast.deviceName.collectAsStateWithLifecycle()
     val castingPhotoId by cast.castingPhotoId.collectAsStateWithLifecycle()
+    val photos = gallery.photos
 
     var access by remember { mutableStateOf(mediaAccess(context)) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         access = mediaAccess(context)
-        if (access != MediaAccess.None) vm.refresh()
+        if (access != MediaAccess.None) vm.refresh(force = true)
     }
     LifecycleResumeEffect(Unit) {
         access = mediaAccess(context)
@@ -72,63 +83,78 @@ private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel())
         if (access == MediaAccess.None) permissionLauncher.launch(mediaPermissions())
     }
 
-    val entries = remember(photos) { GalleryEntries.build(photos) }
     val gridState = rememberLazyGridState()
-    val cellBounds = remember { HashMap<Long, Rect>() }
-    var viewerStart by remember { mutableStateOf<Int?>(null) }
-    var viewerPhotoId by remember { mutableStateOf<Long?>(null) }
+    // Open photo (follows swipes). Saved so the viewer survives the activity being recreated.
+    var viewerPhotoId by rememberSaveable { mutableStateOf<Long?>(null) }
     val castingPhoto = remember(photos, castingPhotoId) { photos.firstOrNull { it.id == castingPhotoId } }
 
-    fun visibleCell(photoId: Long): Rect? =
-        if (gridState.layoutInfo.visibleItemsInfo.any { it.key == photoId }) cellBounds[photoId] else null
-
-    fun open(index: Int) {
-        if (index !in photos.indices) return
-        viewerPhotoId = photos[index].id
-        viewerStart = index
+    /** On-screen bounds of a photo's grid cell, or null if it's scrolled out of view. */
+    fun visibleCell(photoId: Long): Rect? {
+        val info = gridState.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.key == photoId } ?: return null
+        // Item offsets start after the top content padding; viewportStartOffset is minus that padding.
+        return Rect(
+            Offset(item.offset.x.toFloat(), (item.offset.y - info.viewportStartOffset).toFloat()),
+            item.size.toSize(),
+        )
     }
 
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // The part of the grid not covered by the top bar, the Cast bar or system bars.
+        val density = LocalDensity.current
+        val visibleTop = WindowInsets.statusBars.getTop(density) + with(density) { 64.dp.toPx() }
+        val visibleBottom = constraints.maxHeight - WindowInsets.navigationBars.getBottom(density) -
+            with(density) { CastBarSpace.toPx() }
+
         GalleryScreen(
-            entries = entries,
+            entries = gallery,
             loaded = loaded,
             albums = albums,
             selectedAlbum = album,
             onSelectAlbum = vm::selectAlbum,
             access = access,
             onRequestAccess = { permissionLauncher.launch(mediaPermissions()) },
+            castState = castState,
             castingTo = castingTo,
             castingPhoto = castingPhoto,
-            hiddenPhotoId = if (viewerStart != null) viewerPhotoId else null,
+            hiddenPhotoId = viewerPhotoId,
             gridState = gridState,
-            cellBounds = cellBounds,
-            onOpen = ::open,
-            onOpenCasting = { castingPhoto?.let { open(photos.indexOf(it)) } },
+            onOpen = { viewerPhotoId = it },
+            onOpenCasting = { castingPhoto?.let { viewerPhotoId = it.id } },
             onStopCasting = cast::stop,
         )
 
-        viewerStart?.let { start ->
-            PhotoViewer(
-                photos = photos,
-                startIndex = start,
-                cast = cast,
-                castingTo = castingTo,
-                cellBounds = ::visibleCell,
-                onPageSettled = { index ->
-                    val photo = photos.getOrNull(index) ?: return@PhotoViewer
-                    viewerPhotoId = photo.id
-                    // Keep the photo's grid cell on screen behind the viewer, so closing can land on it.
-                    val entryIndex = entries.entryIndexOf(photo.id) ?: return@PhotoViewer
-                    val visible = gridState.layoutInfo.visibleItemsInfo
-                    val columns = (visible.maxOfOrNull { it.column } ?: 0) + 1
-                    val first = visible.firstOrNull()?.index ?: 0
-                    val last = visible.lastOrNull()?.index ?: 0
-                    if (entryIndex < first + columns || entryIndex > last - columns) {
-                        scope.launch { gridState.scrollToItem((entryIndex - columns * 2).coerceAtLeast(0)) }
-                    }
-                },
-                onClosed = { viewerStart = null },
-            )
+        // Leaves composition on close, so each open starts fresh (with its open animation).
+        // initialPhotoId only matters on open; later id changes come from the viewer's own swipes.
+        val openId = viewerPhotoId
+        if (openId != null) {
+                PhotoViewer(
+                    photos = photos,
+                    initialPhotoId = openId,
+                    cast = cast,
+                    castingTo = castingTo,
+                    cellBounds = ::visibleCell,
+                    onPageSettled = { photo ->
+                        viewerPhotoId = photo.id
+                        // Keep this photo's grid cell on screen behind the viewer so closing can
+                        // land on it, moving the grid as little as possible.
+                        val entryIndex = gallery.entryIndexOf(photo.id) ?: return@PhotoViewer
+                        val cell = visibleCell(photo.id)
+                        scope.launch {
+                            when {
+                                cell == null -> {
+                                    val cellHeight = gridState.layoutInfo.visibleItemsInfo
+                                        .firstOrNull { it.key is Long }?.size?.height ?: 0
+                                    gridState.scrollToItem(entryIndex)
+                                    gridState.scrollBy(-((visibleBottom - visibleTop) - cellHeight) / 2f)
+                                }
+                                cell.top < visibleTop -> gridState.scrollBy(cell.top - visibleTop)
+                                cell.bottom > visibleBottom -> gridState.scrollBy(cell.bottom - visibleBottom)
+                            }
+                        }
+                    },
+                    onClosed = { viewerPhotoId = null },
+                )
         }
     }
 }

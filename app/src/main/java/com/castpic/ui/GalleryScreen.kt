@@ -56,29 +56,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.toSize
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
 import com.castpic.R
+import com.castpic.gallery.MediaThumb
 import com.castpic.gallery.Photo
 
 private val TopBarHeight = 64.dp
-private val PillHeight = 64.dp
-
-/** Coil memory-cache key for grid thumbnails, reused as the placeholder when opening a photo. */
-fun thumbKey(photoId: Long) = "thumb:$photoId"
 
 @Composable
 fun GalleryScreen(
@@ -89,12 +80,12 @@ fun GalleryScreen(
     onSelectAlbum: (String?) -> Unit,
     access: MediaAccess,
     onRequestAccess: () -> Unit,
+    castState: Int,
     castingTo: String?,
     castingPhoto: Photo?,
     hiddenPhotoId: Long?,
     gridState: LazyGridState,
-    cellBounds: MutableMap<Long, Rect>,
-    onOpen: (photoIndex: Int) -> Unit,
+    onOpen: (photoId: Long) -> Unit,
     onOpenCasting: () -> Unit,
     onStopCasting: () -> Unit,
 ) {
@@ -115,7 +106,7 @@ fun GalleryScreen(
                     columns = GridCells.Adaptive(minSize = 88.dp),
                     contentPadding = PaddingValues(
                         top = status + TopBarHeight,
-                        bottom = nav + if (castingTo != null) PillHeight + 24.dp else 8.dp,
+                        bottom = nav + CastBarSpace,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -140,37 +131,36 @@ fun GalleryScreen(
                                 photo = entry.photo,
                                 hidden = entry.photo.id == hiddenPhotoId,
                                 onTv = entry.photo.id == castingPhotoId,
-                                cellBounds = cellBounds,
-                                onClick = { onOpen(entry.photoIndex) },
+                                onClick = { onOpen(entry.photo.id) },
                             )
                         }
                     }
                 }
+                val leadingItems = if (access == MediaAccess.Partial) 1 else 0
                 FastScroller(
                     gridState = gridState,
-                    entries = entries.entries,
+                    itemCount = entries.entries.size,
+                    labelAt = { gridIndex ->
+                        val list = entries.entries
+                        list.getOrNull((gridIndex - leadingItems).coerceIn(0, (list.size - 1).coerceAtLeast(0)))?.label.orEmpty()
+                    },
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = status + TopBarHeight + 8.dp, bottom = nav + if (castingTo != null) PillHeight + 32.dp else 16.dp),
+                        .padding(top = status + TopBarHeight + 8.dp, bottom = nav + CastBarSpace + 8.dp),
                 )
             }
         }
 
         TopBar(albums, selectedAlbum, onSelectAlbum)
 
-        AnimatedVisibility(
-            visible = castingTo != null,
-            enter = fadeIn() + slideInVertically { it },
-            exit = fadeOut() + slideOutVertically { it },
+        CastBar(
+            castState = castState,
+            deviceName = castingTo,
+            photo = castingPhoto,
+            onOpenPhoto = onOpenCasting,
+            onStop = onStopCasting,
             modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            NowCastingPill(
-                deviceName = castingTo.orEmpty(),
-                photo = castingPhoto,
-                onClick = onOpenCasting,
-                onStop = onStopCasting,
-            )
-        }
+        )
     }
 }
 
@@ -184,7 +174,6 @@ private fun TopBar(albums: List<Pair<String, Int>>, selected: String?, onSelect:
             .height(TopBarHeight),
     ) {
         AlbumPicker(albums, selected, onSelect, Modifier.align(Alignment.CenterStart).padding(start = 4.dp))
-        CastButton(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp).size(48.dp))
     }
 }
 
@@ -244,23 +233,18 @@ private fun PhotoCell(
     photo: Photo,
     hidden: Boolean,
     onTv: Boolean,
-    cellBounds: MutableMap<Long, Rect>,
     onClick: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val request = remember(photo.id) {
-        ImageRequest.Builder(context).data(photo.uri).memoryCacheKey(thumbKey(photo.id)).build()
-    }
+    val thumb = remember(photo.id) { MediaThumb(photo.id, photo.uri) }
     Box(
         Modifier
             .aspectRatio(1f)
             .background(Color(0xFF1A1A1A))
-            .onGloballyPositioned { cellBounds[photo.id] = Rect(it.positionInRoot(), it.size.toSize()) }
             .clickable(onClick = onClick),
     ) {
         if (!hidden) {
             AsyncImage(
-                model = request,
+                model = thumb,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -277,55 +261,6 @@ private fun PhotoCell(
                 ) {
                     Icon(painterResource(R.drawable.ic_cast), contentDescription = "On TV", tint = Cream, modifier = Modifier.size(14.dp))
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NowCastingPill(deviceName: String, photo: Photo?, onClick: () -> Unit, onStop: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        shadowElevation = 8.dp,
-        modifier = Modifier
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 12.dp)
-            .widthIn(max = 480.dp)
-            .fillMaxWidth()
-            .height(PillHeight),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.clickable(enabled = photo != null, onClick = onClick).padding(start = 10.dp, end = 4.dp),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(Coral),
-            ) {
-                if (photo != null) {
-                    AsyncImage(
-                        model = photo.uri,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(painterResource(R.drawable.ic_cast), contentDescription = null, tint = Cream, modifier = Modifier.size(22.dp))
-                }
-            }
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(deviceName, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    if (photo != null) "Showing on TV" else "Connected. Open a photo to show it",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            IconButton(onClick = onStop) {
-                Icon(Icons.Filled.Close, contentDescription = "Stop casting", tint = Color.White)
             }
         }
     }

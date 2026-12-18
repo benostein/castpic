@@ -4,6 +4,9 @@ import android.content.Context
 import android.util.Base64
 import android.util.Log
 import com.castpic.server.PhotoServer
+import com.castpic.server.PhotoServer.PhotoSize
+import com.google.android.gms.cast.framework.CastState
+import com.google.android.gms.cast.framework.CastStateListener
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
@@ -46,6 +49,10 @@ class CastController private constructor(context: Context) {
     /** Friendly name of the connected Chromecast, or null when not casting. */
     val deviceName: StateFlow<String?> = _deviceName.asStateFlow()
 
+    private val _castState = MutableStateFlow(castContext?.castState ?: CastState.NO_DEVICES_AVAILABLE)
+    /** One of [CastState]: no devices, not connected, connecting, connected. */
+    val castState: StateFlow<Int> = _castState.asStateFlow()
+
     private val _castingPhotoId = MutableStateFlow<Long?>(null)
     /** Photo currently on the TV, or null. */
     val castingPhotoId: StateFlow<Long?> = _castingPhotoId.asStateFlow()
@@ -63,6 +70,7 @@ class CastController private constructor(context: Context) {
     private data class ViewUpdate(val id: Long, val viewport: Viewport)
 
     init {
+        castContext?.addCastStateListener(CastStateListener { _castState.value = it })
         castContext?.sessionManager?.addSessionManagerListener(SessionListener(), CastSession::class.java)
         castContext?.sessionManager?.currentCastSession?.takeIf { it.isConnected }?.let(::attach)
 
@@ -103,24 +111,25 @@ class CastController private constructor(context: Context) {
         val req = current ?: return
         if (!isCasting) return
         chunkJob?.cancel()
+        server.allow(listOf(req.id) + req.preloadIds)
         if (useChunks) {
             chunkJob = scope.launch { sendChunked(req.id, req.dir) }
         } else {
-            val url = server.urlFor(req.id)
-            if (url == null) {
-                Log.w(TAG, "No LAN address for photo server, falling back to chunks")
-                useChunks = true
-                sendCurrent()
+            val url = server.urlFor(req.id, PhotoSize.Standard)
+            val hiUrl = server.urlFor(req.id, PhotoSize.High)
+            if (url == null || hiUrl == null) {
+                // Usually a brief Wi-Fi hiccup; the next photo will try again.
+                Log.w(TAG, "No LAN address for the photo server right now")
                 return
             }
-            send(Protocol.load(req.id, url, req.preloadIds.mapNotNull(server::urlFor), req.dir))
+            send(Protocol.load(req.id, url, hiUrl, req.preloadIds.mapNotNull { server.urlFor(it) }, req.dir))
         }
         lastView?.let { send(Protocol.view(it.id, it.viewport)) }
     }
 
     private suspend fun sendChunked(id: Long, dir: Int) {
         val bytes = try {
-            withContext(Dispatchers.IO) { server.encode(id, maxEdge = CHUNK_MAX_EDGE, quality = 85) }
+            withContext(Dispatchers.IO) { server.encode(id, PhotoSize.Chunk) }
         } catch (e: Exception) {
             Log.w(TAG, "Couldn't encode photo $id", e)
             return
@@ -164,9 +173,14 @@ class CastController private constructor(context: Context) {
         val id = json.optLong("id", -1)
         when (json.optString("type")) {
             "error" -> if (id == current?.id && !useChunks) {
-                Log.w(TAG, "Receiver couldn't load photo over HTTP, switching to Cast channel transfer")
-                useChunks = true
-                sendCurrent()
+                if (server.wasRequested(id)) {
+                    // The TV reached us, so HTTP works; this photo itself failed (deleted, odd format).
+                    Log.w(TAG, "Receiver couldn't show photo $id; skipping it")
+                } else {
+                    Log.w(TAG, "Receiver couldn't reach the phone over HTTP, switching to Cast channel transfer")
+                    useChunks = true
+                    sendCurrent()
+                }
             }
             "loaded" -> Log.d(TAG, "Receiver showing $id")
         }
@@ -213,7 +227,6 @@ class CastController private constructor(context: Context) {
     companion object {
         private const val TAG = "CastController"
         private const val VIEW_INTERVAL_MS = 33L
-        private const val CHUNK_MAX_EDGE = 2560
 
         @Volatile private var instance: CastController? = null
 

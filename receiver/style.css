@@ -1,3 +1,11 @@
+@font-face {
+  font-family: "CastPic Sans";
+  /* The Chromecast has Google Sans built in; the bundled copy (OFL) is a fallback. */
+  src: local("Google Sans"), local("GoogleSans-Regular"), url("fonts/GoogleSans.ttf") format("truetype");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
 :root {
   --coral: #ff6a45;
   --cream: #fff4e6;
@@ -10,7 +18,7 @@ html, body {
   height: 100%;
   overflow: hidden;
   background: #000;
-  font-family: "Google Sans", Roboto, sans-serif;
+  font-family: "CastPic Sans", "Google Sans", Roboto, sans-serif;
   color: #fff;
 }
 
@@ -42,6 +50,7 @@ html, body {
 #splash {
   position: absolute;
   inset: 0;
+  z-index: 5;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -52,6 +61,10 @@ html, body {
 #splash.hidden {
   opacity: 0;
   transform: scale(0.96);
+}
+
+#splash.hidden .logo {
+  animation: none;
 }
 
 #splash .logo {
@@ -79,8 +92,10 @@ html, body {
 }
 
 /* Thin line along the bottom while a photo is on its way. Hidden for quick loads. */
+/* Above the photo layers, which get z-index 1-2 during transitions. */
 #progress {
   position: absolute;
+  z-index: 10;
   left: 0;
   right: 0;
   bottom: 0;

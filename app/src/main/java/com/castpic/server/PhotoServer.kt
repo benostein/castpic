@@ -4,6 +4,11 @@ import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.provider.MediaStore
 import android.util.Log
 import android.util.LruCache
@@ -11,56 +16,109 @@ import fi.iki.elonen.NanoHTTPD
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
  * Serves gallery photos to the Chromecast over the LAN as resized JPEGs.
- * URLs carry a random token so other devices on the network can't browse the gallery.
+ *
+ * - Only photos the app has just cast (and their neighbours) can be fetched, behind a
+ *   per-session random token, on the LAN interface only.
+ * - Each photo comes in two sizes: [PhotoSize.Standard] for a fast first frame on a 1080p TV,
+ *   and [PhotoSize.High] which the TV fetches only once you zoom in far enough to need it.
  */
 class PhotoServer(context: Context) {
 
-    private val context = context.applicationContext
-    private val token = UUID.randomUUID().toString().replace("-", "")
-    private var httpd: Httpd? = null
+    enum class PhotoSize(val maxEdge: Int, val quality: Int, val path: String) {
+        Standard(1920, 85, "s"),
+        High(3840, 85, "h"),
+        Chunk(2560, 85, "c"),
+    }
 
-    private val cache = object : LruCache<String, ByteArray>(48 * 1024 * 1024) {
+    private val context = context.applicationContext
+    private val connectivity = this.context.getSystemService(ConnectivityManager::class.java)
+
+    @Volatile private var token = newToken()
+    @Volatile private var lanIp: String? = null
+    private var httpd: Httpd? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    /** Recently cast ids, newest last. Only these can be fetched. */
+    private val allowed = LinkedHashSet<Long>()
+    /** Ids the TV has actually requested, so we can tell "blocked" apart from "failed". */
+    private val requested = ConcurrentHashMap.newKeySet<Long>()
+    /** Encodes in progress, so concurrent requests for one photo share the work. */
+    private val inFlight = ConcurrentHashMap<String, CompletableFuture<ByteArray>>()
+
+    // Kept across sessions: reconnecting shouldn't re-encode everything.
+    private val cache = object : LruCache<String, ByteArray>(64 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ByteArray) = value.size
     }
 
     @Synchronized
     fun start() {
         if (httpd != null) return
-        httpd = Httpd().also { it.start(NanoHTTPD.SOCKET_READ_TIMEOUT, true) }
-        Log.i(TAG, "Photo server listening on port ${httpd?.listeningPort}")
+        token = newToken()
+        lanIp = NetworkUtils.localIpv4(context)
+        startHttpd()
+        registerNetworkCallback()
     }
 
     @Synchronized
     fun stop() {
+        networkCallback?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
+        networkCallback = null
         httpd?.stop()
         httpd = null
-        cache.evictAll()
+        synchronized(allowed) { allowed.clear() }
+        requested.clear()
     }
 
+    /** Lets the TV fetch these photos (the one being shown plus neighbours to preload). */
+    fun allow(ids: Collection<Long>) = synchronized(allowed) {
+        ids.forEach { allowed.remove(it); allowed.add(it) }
+        while (allowed.size > MAX_ALLOWED) allowed.remove(allowed.first())
+    }
+
+    fun wasRequested(photoId: Long) = photoId in requested
+
     /** URL the Chromecast can fetch, or null if the server isn't running or there's no LAN. */
-    fun urlFor(photoId: Long): String? {
+    fun urlFor(photoId: Long, size: PhotoSize = PhotoSize.Standard): String? {
         val port = httpd?.listeningPort?.takeIf { it > 0 } ?: return null
-        val ip = NetworkUtils.localIpv4(context) ?: return null
-        return "http://$ip:$port/p/$token/$photoId.jpg"
+        val ip = lanIp ?: return null
+        return "http://$ip:$port/p/$token/${size.path}/$photoId.jpg"
     }
 
     /** Decodes a gallery photo (EXIF rotation applied) and re-encodes it as a JPEG. */
-    fun encode(photoId: Long, maxEdge: Int = MAX_EDGE, quality: Int = 90): ByteArray {
-        val key = "$photoId/$maxEdge/$quality"
+    fun encode(photoId: Long, size: PhotoSize): ByteArray {
+        val key = "$photoId/${size.name}"
         cache.get(key)?.let { return it }
+        val mine = CompletableFuture<ByteArray>()
+        val existing = inFlight.putIfAbsent(key, mine)
+        if (existing != null) return existing.get()
+        try {
+            val bytes = decodeAndCompress(photoId, size)
+            cache.put(key, bytes)
+            mine.complete(bytes)
+            return bytes
+        } catch (e: Throwable) {
+            mine.completeExceptionally(e)
+            throw e
+        } finally {
+            inFlight.remove(key)
+        }
+    }
 
+    private fun decodeAndCompress(photoId: Long, size: PhotoSize): ByteArray {
         val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photoId)
         val source = ImageDecoder.createSource(context.contentResolver, uri)
         val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val w = info.size.width
             val h = info.size.height
-            val scale = min(1f, maxEdge / max(w, h).toFloat())
+            val scale = min(1f, size.maxEdge / max(w, h).toFloat())
             if (scale < 1f) {
                 decoder.setTargetSize(
                     (w * scale).roundToInt().coerceAtLeast(1),
@@ -69,51 +127,80 @@ class PhotoServer(context: Context) {
             }
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
-        val bytes = ByteArrayOutputStream().use { out ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        return ByteArrayOutputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, size.quality, out)
             bitmap.recycle()
             out.toByteArray()
         }
-        cache.put(key, bytes)
-        return bytes
     }
 
-    private inner class Httpd : NanoHTTPD(0) {
-        private val path = Regex("^/p/([0-9a-f]+)/(\\d+)\\.jpg$")
+    private fun startHttpd() {
+        val ip = lanIp
+        // Bind to the LAN address only, not mobile data or other interfaces.
+        httpd = Httpd(ip).also { it.start(NanoHTTPD.SOCKET_READ_TIMEOUT, true) }
+        Log.i(TAG, "Photo server on ${ip ?: "all interfaces"}:${httpd?.listeningPort}")
+    }
+
+    /** Follows Wi-Fi address changes; the server is rebound so new URLs work. */
+    private fun registerNetworkCallback() {
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = refreshIp()
+            override fun onLost(network: Network) = refreshIp()
+        }
+        val request = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+            .build()
+        runCatching { connectivity.registerNetworkCallback(request, callback) }
+            .onSuccess { networkCallback = callback }
+    }
+
+    @Synchronized
+    private fun refreshIp() {
+        if (httpd == null) return
+        val ip = NetworkUtils.localIpv4(context)
+        if (ip == lanIp) return
+        Log.i(TAG, "LAN address changed: $lanIp -> $ip")
+        lanIp = ip
+        httpd?.stop()
+        startHttpd()
+    }
+
+    private inner class Httpd(hostname: String?) : NanoHTTPD(hostname, 0) {
+        private val path = Regex("^/p/([0-9a-f]+)/([shc])/(\\d+)\\.jpg$")
 
         override fun serve(session: IHTTPSession): Response {
             if (session.method == Method.OPTIONS) {
-                return newFixedLengthResponse(Response.Status.NO_CONTENT, MIME_PLAINTEXT, "").withCors()
+                return newFixedLengthResponse(Response.Status.NO_CONTENT, MIME_PLAINTEXT, "").withPna()
             }
             val match = path.matchEntire(session.uri)
-            if (match == null || match.groupValues[1] != token) {
-                return newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Forbidden")
-            }
-            val id = match.groupValues[2].toLong()
+            if (match == null || match.groupValues[1] != token) return forbidden()
+            val id = match.groupValues[3].toLong()
+            if (synchronized(allowed) { id !in allowed }) return forbidden()
+            val size = PhotoSize.entries.first { it.path == match.groupValues[2] }
+            requested += id
             return try {
-                val bytes = encode(id)
+                val bytes = encode(id, size)
                 newFixedLengthResponse(Response.Status.OK, "image/jpeg", ByteArrayInputStream(bytes), bytes.size.toLong())
-                    .withCors()
+                    .withPna()
                     .apply { addHeader("Cache-Control", "private, max-age=3600") }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.w(TAG, "Failed to serve photo $id", e)
                 newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
             }
         }
 
-        private fun Response.withCors() = apply {
-            addHeader("Access-Control-Allow-Origin", "*")
-            addHeader("Access-Control-Allow-Methods", "GET, OPTIONS")
-            addHeader("Access-Control-Allow-Headers", "*")
-            // Chrome's Private Network Access check: HTTPS receiver page -> LAN address
-            addHeader("Access-Control-Allow-Private-Network", "true")
-        }
+        private fun forbidden() = newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Forbidden")
+
+        // Chrome's Private Network Access check: HTTPS receiver page -> LAN address.
+        // <img> loads aren't CORS requests, so no Allow-Origin is needed.
+        private fun Response.withPna() = apply { addHeader("Access-Control-Allow-Private-Network", "true") }
     }
 
     companion object {
         private const val TAG = "PhotoServer"
+        private const val MAX_ALLOWED = 12
 
-        /** Long edge cap, so 4K TVs stay sharp when zoomed in. */
-        const val MAX_EDGE = 3840
+        private fun newToken() = UUID.randomUUID().toString().replace("-", "")
     }
 }

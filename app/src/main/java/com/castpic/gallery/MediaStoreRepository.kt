@@ -23,6 +23,11 @@ class MediaStoreRepository(context: Context) {
 
     private val resolver = context.applicationContext.contentResolver
 
+    /** Number of images the app can see. Cheap; used to spot deletions. */
+    fun countPhotos(): Int =
+        resolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Images.Media._ID), null, null, null)
+            ?.use { it.count } ?: 0
+
     /** All images the app can see, newest first. */
     suspend fun loadPhotos(): List<Photo> = withContext(Dispatchers.IO) {
         val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI

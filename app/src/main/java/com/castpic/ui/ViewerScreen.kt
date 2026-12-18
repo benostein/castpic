@@ -1,5 +1,6 @@
 package com.castpic.ui
 
+import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -9,9 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -31,27 +30,31 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.size.Precision
 import com.castpic.cast.CastController
 import com.castpic.cast.ViewportMapper
 import com.castpic.gallery.Photo
+import com.castpic.gallery.thumbKey
 import kotlinx.coroutines.launch
 import me.saket.telephoto.ExperimentalTelephotoApi
 import me.saket.telephoto.flick.FlickToDismiss
+import me.saket.telephoto.flick.FlickToDismissState
 import me.saket.telephoto.flick.FlickToDismissState.GestureState
 import me.saket.telephoto.flick.rememberFlickToDismissState
 import me.saket.telephoto.zoomable.ZoomSpec
@@ -71,53 +74,84 @@ private val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 /** How much the photo shrinks while being dragged down, like Google Photos. */
 private fun dragScale(offsetFraction: Float) = 1f - 0.3f * min(1f, abs(offsetFraction) * 1.6f)
 
+private fun backdropAlpha(dragFraction: Float) = 1f - min(1f, abs(dragFraction) * 2.5f)
+
+/**
+ * Screen-sized-ish version of a photo for the open/close flight. Decoded at half the screen
+ * size (fast, ~2MB) and kept in the memory cache, so closing can start from it instantly.
+ */
+private fun flightRequest(context: Context, photo: Photo, container: Size) =
+    ImageRequest.Builder(context)
+        .data(photo.uri)
+        .memoryCacheKey("flight:${photo.id}")
+        .placeholderMemoryCacheKey(thumbKey(photo.id))
+        .size((container.width / 2).roundToInt().coerceAtLeast(1), (container.height / 2).roundToInt().coerceAtLeast(1))
+        .precision(Precision.INEXACT)
+        .build()
+
 /**
  * Full-screen photo pager drawn over the gallery. Opens by growing the tapped thumbnail
  * out of its grid cell, and closes (back, or swipe down) by shrinking back into the cell.
  *
+ * @param initialPhotoId photo to open on. Later changes are ignored; the pager owns the position.
  * @param cellBounds where a photo's grid cell is on screen, or null if it isn't visible.
  */
 @OptIn(ExperimentalTelephotoApi::class)
 @Composable
 fun PhotoViewer(
     photos: List<Photo>,
-    startIndex: Int,
+    initialPhotoId: Long,
     cast: CastController,
     castingTo: String?,
     cellBounds: (Long) -> Rect?,
-    onPageSettled: (photoIndex: Int) -> Unit,
+    onPageSettled: (Photo) -> Unit,
     onClosed: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val context = LocalContext.current
         val container = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+        // Effects and callbacks below outlive recompositions; always read the latest values.
+        val photosNow by rememberUpdatedState(photos)
+        val containerNow by rememberUpdatedState(container)
+        val castingNow by rememberUpdatedState(castingTo)
+
         val scope = rememberCoroutineScope()
-        val pagerState = rememberPagerState(initialPage = startIndex) { photos.size }
+        val startIndex = remember { photos.indexOfFirst { it.id == initialPhotoId }.coerceAtLeast(0) }
+        val pagerState = rememberPagerState(initialPage = startIndex) { photosNow.size }
 
         val progress = remember { Animatable(0f) } // 0 = in the grid cell, 1 = full screen
         var phase by remember { mutableStateOf(Phase.Opening) }
-        var dragFraction by remember { mutableFloatStateOf(0f) }
         var chromeVisible by remember { mutableStateOf(true) }
+        // The settled page's flick state, read during drawing for the backdrop and chrome fades.
+        var activeFlick by remember { mutableStateOf<FlickToDismissState?>(null) }
 
         // Endpoints of the grow/shrink animation.
-        val openPhoto = photos[startIndex]
-        val openCell = remember { cellBounds(openPhoto.id) }
+        val openPhoto = remember { photos.getOrNull(startIndex) }
+        val openCell = remember { openPhoto?.let { cellBounds(it.id) } }
         var closingPhoto by remember { mutableStateOf(openPhoto) }
         var closingFrom by remember { mutableStateOf(Rect.Zero) }
         var closingCell by remember { mutableStateOf<Rect?>(null) }
         var closingBackdrop by remember { mutableFloatStateOf(1f) }
+
+        if (photos.isEmpty() || openPhoto == null) {
+            LaunchedEffect(Unit) { onClosed() }
+            return@BoxWithConstraints
+        }
 
         LaunchedEffect(Unit) {
             progress.animateTo(1f, tween(360, easing = EmphasizedDecelerate))
             phase = Phase.Open
         }
 
-        fun close(from: Rect) {
+        fun currentPhoto() = photosNow.getOrNull(pagerState.currentPage)
+
+        fun close(from: Rect? = null) {
             if (phase == Phase.Closing) return
-            val photo = photos[pagerState.currentPage]
+            val photo = currentPhoto() ?: return onClosed()
             closingPhoto = photo
-            closingFrom = from
+            closingFrom = from ?: fitRect(photo.aspectRatio, containerNow)
             closingCell = cellBounds(photo.id)
-            closingBackdrop = backdropAlpha(dragFraction)
+            closingBackdrop = backdropAlpha(activeFlick?.offsetFraction ?: 0f)
             phase = Phase.Closing
             scope.launch {
                 progress.snapTo(1f)
@@ -126,21 +160,19 @@ fun PhotoViewer(
             }
         }
 
-        BackHandler {
-            close(fitRect(photos[pagerState.currentPage].aspectRatio, container))
-        }
+        BackHandler { close() }
 
-        val castingNow by rememberUpdatedState(castingTo)
-        // Show the settled photo on the TV, preloading its neighbours for quick swipes.
-        LaunchedEffect(pagerState, photos) {
+        // Show the settled photo on the TV (preloading neighbours) and warm its flight image.
+        LaunchedEffect(pagerState) {
             var previous: Int? = null
             snapshotFlow { pagerState.settledPage }.collect { page ->
-                onPageSettled(page)
-                val photo = photos.getOrNull(page) ?: return@collect
+                val list = photosNow
+                val photo = list.getOrNull(page) ?: return@collect
+                onPageSettled(photo)
+                SingletonImageLoader.get(context).enqueue(flightRequest(context, photo, containerNow))
                 if (castingNow != null) {
-                    val neighbours = listOfNotNull(photos.getOrNull(page + 1), photos.getOrNull(page - 1)).map { it.id }
-                    val dir = previous?.let { (page - it).sign } ?: 0
-                    cast.show(photo.id, neighbours, dir)
+                    val neighbours = listOfNotNull(list.getOrNull(page + 1), list.getOrNull(page - 1)).map { it.id }
+                    cast.show(photo.id, neighbours, previous?.let { (page - it).sign } ?: 0)
                 }
                 previous = page
             }
@@ -149,45 +181,57 @@ fun PhotoViewer(
         LaunchedEffect(castingTo) {
             if (castingTo == null) return@LaunchedEffect
             val page = pagerState.settledPage
-            photos.getOrNull(page)?.let { photo ->
-                cast.show(photo.id, listOfNotNull(photos.getOrNull(page + 1), photos.getOrNull(page - 1)).map { it.id })
+            val list = photosNow
+            list.getOrNull(page)?.let { photo ->
+                cast.show(photo.id, listOfNotNull(list.getOrNull(page + 1), list.getOrNull(page - 1)).map { it.id })
             }
         }
 
-        val backdrop = when (phase) {
-            Phase.Opening -> progress.value
-            Phase.Open -> backdropAlpha(dragFraction)
-            Phase.Closing -> closingBackdrop * progress.value
-        }
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = backdrop }.background(Color.Black))
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = when (phase) {
+                        Phase.Opening -> progress.value
+                        Phase.Open -> backdropAlpha(activeFlick?.offsetFraction ?: 0f)
+                        Phase.Closing -> closingBackdrop * progress.value
+                    }
+                }
+                .background(Color.Black),
+        )
 
         HorizontalPager(
             state = pagerState,
-            key = { photos[it].id },
+            key = { photosNow.getOrNull(it)?.id ?: it },
             beyondViewportPageCount = 1,
             userScrollEnabled = phase == Phase.Open,
-            modifier = Modifier.fillMaxSize().alpha(if (phase == Phase.Open) 1f else 0f),
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (phase == Phase.Open) 1f else 0f },
         ) { page ->
-            val photo = photos[page]
-            val context = LocalContext.current
+            val photo = photosNow.getOrNull(page) ?: return@HorizontalPager
             val request = remember(photo.id) {
-                ImageRequest.Builder(context).data(photo.uri).placeholderMemoryCacheKey(thumbKey(photo.id)).build()
+                ImageRequest.Builder(context)
+                    .data(photo.uri)
+                    .placeholderMemoryCacheKey(thumbKey(photo.id))
+                    // Full-size images would evict hundreds of grid thumbnails from the memory cache.
+                    .memoryCachePolicy(CachePolicy.READ_ONLY)
+                    .build()
             }
             val zoomState = rememberZoomableImageState(rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 10f)))
-            val flick = rememberFlickToDismissState(dismissThresholdRatio = 0.1f, rotateOnDrag = false)
+            val flick = rememberFlickToDismissState(
+                dismissThresholdRatio = 0.06f,
+                rotateOnDrag = false,
+                rubberBandingSpec = FlickToDismissState.RubberBandingSpec.Disabled,
+            )
             var size by remember { mutableStateOf(IntSize.Zero) }
             val isActive = page == pagerState.settledPage
 
             if (isActive) {
                 LaunchedEffect(flick) {
-                    snapshotFlow { flick.offsetFraction }.collect { dragFraction = abs(it) }
-                }
-                LaunchedEffect(flick) {
+                    activeFlick = flick
                     snapshotFlow { flick.gestureState }.collect { state ->
                         if (state is GestureState.Dismissing) {
-                            val from = fitRect(photo.aspectRatio, container)
-                                .scaleAround(container.center, dragScale(flick.offsetFraction), flick.offset)
-                            close(from)
+                            val c = containerNow
+                            close(fitRect(photo.aspectRatio, c).scaleAround(c.center, dragScale(flick.offsetFraction), flick.offset))
                         }
                     }
                 }
@@ -228,34 +272,32 @@ fun PhotoViewer(
         // The image that flies between the grid cell and full screen.
         when (phase) {
             Phase.Opening -> TransitionImage(
-                photo = openPhoto,
-                container = container,
+                request = remember { flightRequest(context, openPhoto, container) },
                 from = openCell,
                 to = fitRect(openPhoto.aspectRatio, container),
-                progress = progress.value,
+                progress = { progress.value },
             )
-            Phase.Closing -> TransitionImage(
-                photo = closingPhoto,
-                container = container,
-                from = closingCell,
-                to = closingFrom,
-                progress = progress.value,
-            )
+            Phase.Closing -> closingPhoto?.let { photo ->
+                TransitionImage(
+                    request = remember(photo.id) { flightRequest(context, photo, container) },
+                    from = closingCell,
+                    to = closingFrom,
+                    progress = { progress.value },
+                )
+            }
             Phase.Open -> Unit
         }
 
-        val chromeAlpha by animateFloatAsState(
-            if (chromeVisible && phase == Phase.Open) (1f - dragFraction * 5f).coerceIn(0f, 1f) else 0f,
-            tween(150),
-            label = "chrome",
-        )
+        val chromeBase by animateFloatAsState(if (chromeVisible && phase == Phase.Open) 1f else 0f, tween(150), label = "chrome")
         IconButton(
-            onClick = { close(fitRect(photos[pagerState.currentPage].aspectRatio, container)) },
-            enabled = chromeAlpha > 0.5f,
+            onClick = { close() },
+            enabled = chromeVisible && phase == Phase.Open,
             modifier = Modifier
                 .statusBarsPadding()
                 .padding(8.dp)
-                .alpha(chromeAlpha)
+                .graphicsLayer {
+                    alpha = chromeBase * (1f - abs(activeFlick?.offsetFraction ?: 0f) * 5f).coerceIn(0f, 1f)
+                }
                 .background(Color.Black.copy(alpha = 0.35f), CircleShape),
         ) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
@@ -263,34 +305,30 @@ fun PhotoViewer(
     }
 }
 
-private fun backdropAlpha(dragFraction: Float) = 1f - min(1f, dragFraction * 2.5f)
-
 /**
  * A centre-cropped image whose bounds interpolate from [from] (the grid cell) to [to].
  * Cropping a box that morphs from a square into the photo's own shape gives the
  * Google Photos "thumbnail grows into the photo" effect. With no grid cell to land on,
- * it shrinks a little and fades instead.
+ * it shrinks a little and fades instead. Position is applied in layout, so the animation
+ * doesn't recompose every frame.
  */
 @Composable
-private fun TransitionImage(photo: Photo, container: Size, from: Rect?, to: Rect, progress: Float) {
-    val context = LocalContext.current
-    val density = LocalDensity.current
-    val request = remember(photo.id) {
-        ImageRequest.Builder(context)
-            .data(photo.uri)
-            .placeholderMemoryCacheKey(thumbKey(photo.id))
-            .size(container.width.roundToInt().coerceAtLeast(1), container.height.roundToInt().coerceAtLeast(1))
-            .build()
-    }
+private fun TransitionImage(request: ImageRequest, from: Rect?, to: Rect, progress: () -> Float) {
     val start = from ?: to.scaleAround(to.center, 0.85f)
-    val rect = lerp(start, to, progress)
     AsyncImage(
         model = request,
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier
-            .offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
-            .size(with(density) { rect.width.toDp() }, with(density) { rect.height.toDp() })
-            .graphicsLayer { alpha = if (from == null) progress else 1f },
+            .layout { measurable, constraints ->
+                val rect = lerp(start, to, progress())
+                val w = rect.width.roundToInt().coerceAtLeast(1)
+                val h = rect.height.roundToInt().coerceAtLeast(1)
+                val placeable = measurable.measure(Constraints.fixed(w, h))
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    placeable.place(rect.left.roundToInt(), rect.top.roundToInt())
+                }
+            }
+            .graphicsLayer { alpha = if (from == null) progress() else 1f },
     )
 }

@@ -1,29 +1,28 @@
 // CastPic receiver: shows a photo and mirrors the phone's zoom/pan.
 //
 // Messages on NS (JSON):
-//   {type:"load",  id, url, preload:[url...], dir}    show photo, reset to fit
-//   {type:"chunk", id, i, n, dir, data:<base64>}      same, image sent in pieces over Cast
-//   {type:"view",  id, scale, cx, cy}                 scale relative to fit; centre in image fractions
+//   {type:"load",  id, url, hiUrl, preload:[url...], dir}  show photo, reset to fit
+//   {type:"chunk", id, i, n, dir, data:<base64>}           same, image sent in pieces over Cast
+//   {type:"view",  id, scale, cx, cy}                      scale relative to fit; centre in image fractions
+// url is sized for a 1080p screen; hiUrl is full resolution, fetched only once zoomed in.
 // dir: 1 = swiped to next photo, -1 = previous, 0 = jumped. Drives the transition direction.
 // Replies: {type:"loaded", id} / {type:"error", id}
 //
 // Open index.html?debug in desktop Chrome to test without a Chromecast:
-//   castpic.handle({type:"load", id:1, url:"https://picsum.photos/3000/2000"})
+//   castpic.handle({type:"load", id:1, url:"https://picsum.photos/1920/1280", hiUrl:"https://picsum.photos/3840/2560"})
 //   castpic.handle({type:"view", id:1, scale:3, cx:0.2, cy:0.3})
-//   castpic.handle({type:"load", id:2, url:"https://picsum.photos/2000/3000", dir:1})
+//   castpic.handle({type:"load", id:2, url:"https://picsum.photos/1280/1920", dir:1})
 (() => {
   'use strict';
 
   const NS = 'urn:x-cast:com.castpic.view';
   const DEBUG = new URLSearchParams(location.search).has('debug') || typeof cast === 'undefined';
-  const EASE = 0.35;          // fraction of the remaining zoom/pan distance covered per frame
-  const SHOW_PROGRESS_MS = 400; // only show the loading line if a photo takes longer than this
+  const EASE_MS = 40;            // zoom/pan easing time constant; frame-rate independent
+  const HI_RES_SCALE = 1.6;      // fetch the full-resolution image beyond this zoom
+  const SHOW_PROGRESS_MS = 400;  // only show the loading line if a photo takes longer than this
   const TRANSITION_MS = 650;
 
-  const layers = ['a', 'b'].map((id) => {
-    const el = document.getElementById(id);
-    return { el, img: el.querySelector('img'), blobUrl: null };
-  });
+  const layers = ['a', 'b'].map((id) => ({ el: document.getElementById(id), img: null, blobUrl: null, freeTimer: 0 }));
   const splash = document.getElementById('splash');
   const progress = document.getElementById('progress');
   const progressBar = progress.querySelector('.bar');
@@ -31,11 +30,12 @@
   let front = 0;        // index of the visible layer
   let shownId = null;   // photo on screen
   let pendingId = null; // photo being loaded (equals shownId once loaded)
+  let hiUrl = null;     // full-resolution URL for the shown photo, until fetched
   const target = { s: 1, cx: 0.5, cy: 0.5 };
   const cur = { s: 1, cx: 0.5, cy: 0.5 };
   let preloads = [];
   let chunks = null;
-  let progressTimer = null;
+  let progressTimer = 0;
   let reply = (msg) => DEBUG && console.log('reply', msg);
 
   function resetView(v) {
@@ -47,8 +47,7 @@
     switch (msg.type) {
       case 'load':
         chunks = null;
-        load(msg.id, msg.url, false, msg.dir || 0);
-        preload(msg.preload || []);
+        load(msg.id, msg.url, { hiUrl: msg.hiUrl, preload: msg.preload || [], dir: msg.dir || 0 });
         break;
       case 'chunk':
         onChunk(msg);
@@ -58,6 +57,8 @@
           target.s = Math.max(1, msg.scale);
           target.cx = msg.cx;
           target.cy = msg.cy;
+          maybeLoadHiRes();
+          animate();
         }
         break;
     }
@@ -79,24 +80,29 @@
   function stopProgress() {
     clearTimeout(progressTimer);
     progress.classList.remove('visible');
+    // Stop the sliding animation too, or it keeps the compositor busy while invisible.
+    setTimeout(() => { if (!progress.classList.contains('visible')) progress.classList.remove('indeterminate'); }, 300);
   }
 
   // ---- Photo loading and transitions --------------------------------------
 
-  function load(id, src, isBlob, dir) {
+  // Decode into a fresh <img> and only put it on screen once it's ready, so a layer that's
+  // still visible (or fading out) never has its source swapped underneath it.
+  function load(id, src, { hiUrl: hi = null, preload: next = [], dir = 0, isBlob = false } = {}) {
     pendingId = id;
     resetView(target);
     if (!isBlob) startProgress(false);
-    const incoming = layers[1 - front];
-    incoming.img.src = src;
-    incoming.img.decode().then(() => {
-      if (pendingId !== id) return;
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = src;
+    img.decode().then(() => {
+      if (pendingId !== id) { if (isBlob) URL.revokeObjectURL(src); return; }
       stopProgress();
-      swapTo(incoming, dir);
-      if (incoming.blobUrl) URL.revokeObjectURL(incoming.blobUrl);
-      incoming.blobUrl = isBlob ? src : null;
+      swapTo(img, dir, isBlob ? src : null);
       shownId = id;
+      hiUrl = hi;
       reply({ type: 'loaded', id });
+      preload(next); // only once the photo you asked for is up
     }, (err) => {
       if (pendingId !== id) return;
       console.warn('Failed to load', src, err);
@@ -120,13 +126,23 @@
     return 'scale(0.98)';
   }
 
-  function swapTo(incoming, dir) {
+  function setLayerImage(layer, img, blobUrl) {
+    clearTimeout(layer.freeTimer);
+    if (layer.blobUrl && layer.blobUrl !== blobUrl) URL.revokeObjectURL(layer.blobUrl);
+    layer.el.replaceChildren(img);
+    layer.img = img;
+    layer.blobUrl = blobUrl;
+  }
+
+  function swapTo(img, dir, blobUrl) {
+    const incoming = layers[1 - front];
     const outgoing = layers[front];
-    front = layers.indexOf(incoming);
+    front = 1 - front;
+    setLayerImage(incoming, img, blobUrl);
 
     // Snap straight to the target view for the new photo instead of easing from the old one.
     Object.assign(cur, target);
-    layout(incoming.img, cur);
+    layout(img, cur);
 
     // Place the incoming layer at its start position without animating, then release it.
     incoming.el.style.transition = 'none';
@@ -141,21 +157,49 @@
     outgoing.el.style.transform = exitTo(dir);
     outgoing.el.style.opacity = '0';
     outgoing.el.style.zIndex = '1';
-
-    splash.classList.add('hidden');
-
-    // Free the old image once it's off screen.
-    setTimeout(() => {
-      if (layers[front] === outgoing) return;
-      outgoing.img.removeAttribute('src');
+    // Free the old image once it's off screen (cancelled if the layer is reused first).
+    outgoing.freeTimer = setTimeout(() => {
+      outgoing.el.replaceChildren();
+      outgoing.img = null;
       if (outgoing.blobUrl) URL.revokeObjectURL(outgoing.blobUrl);
       outgoing.blobUrl = null;
     }, TRANSITION_MS);
+
+    hideSplash();
+  }
+
+  function hideSplash() {
+    if (splash.classList.contains('hidden')) return;
+    splash.classList.add('hidden');
+    setTimeout(() => { splash.style.display = 'none'; }, 800);
+  }
+
+  // Swap in the full-resolution image once zoomed in enough to see the difference.
+  function maybeLoadHiRes() {
+    if (!hiUrl || target.s < HI_RES_SCALE || shownId !== pendingId) return;
+    const id = shownId;
+    const url = hiUrl;
+    hiUrl = null;
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+    img.decode().then(() => {
+      const layer = layers[front];
+      if (shownId !== id || !layer.img) return;
+      setLayerImage(layer, img, null);
+      layout(img, cur); // same view, as layout works in fractions of the image
+    }, () => { /* keep the standard image */ });
   }
 
   function preload(urls) {
-    // Warm the browser cache; keep references so they aren't collected mid-flight.
-    preloads = urls.map((u) => { const im = new Image(); im.src = u; return im; });
+    // Warm the cache and decode ahead so the next swipe shows instantly.
+    preloads = urls.map((u) => {
+      const im = new Image();
+      im.decoding = 'async';
+      im.src = u;
+      im.decode().catch(() => {});
+      return im;
+    });
   }
 
   function onChunk(m) {
@@ -180,7 +224,7 @@
       const url = URL.createObjectURL(new Blob(bytes, { type: 'image/jpeg' }));
       const { id, dir } = chunks;
       chunks = null;
-      load(id, url, true, dir);
+      load(id, url, { dir, isBlob: true });
     }
   }
 
@@ -201,24 +245,44 @@
     img.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${k})`;
   }
 
-  let lastApplied = '';
-  function tick() {
+  // The frame loop only runs while the view is moving; it stops once it settles.
+  let running = false;
+  let lastTime = 0;
+
+  function animate() {
+    if (running) return;
+    running = true;
+    lastTime = performance.now();
+    requestAnimationFrame(tick);
+  }
+
+  function tick(now) {
+    const dt = Math.min(100, Math.max(0, now - lastTime));
+    lastTime = now;
+    const a = 1 - Math.exp(-dt / EASE_MS);
+
     // Ease scale in log space so zooming feels even at every level.
-    const ls = Math.log(cur.s) + (Math.log(target.s) - Math.log(cur.s)) * EASE;
+    const ls = Math.log(cur.s) + (Math.log(target.s) - Math.log(cur.s)) * a;
     cur.s = Math.abs(ls - Math.log(target.s)) < 1e-4 ? target.s : Math.exp(ls);
-    cur.cx += (target.cx - cur.cx) * EASE;
-    cur.cy += (target.cy - cur.cy) * EASE;
+    cur.cx += (target.cx - cur.cx) * a;
+    cur.cy += (target.cy - cur.cy) * a;
     if (Math.abs(target.cx - cur.cx) < 1e-5) cur.cx = target.cx;
     if (Math.abs(target.cy - cur.cy) < 1e-5) cur.cy = target.cy;
 
-    const key = `${shownId}:${cur.s}:${cur.cx}:${cur.cy}:${window.innerWidth}x${window.innerHeight}`;
-    if (shownId !== null && key !== lastApplied && shownId === pendingId) {
-      layout(layers[front].img, cur);
-      lastApplied = key;
+    const img = layers[front].img;
+    if (img && shownId === pendingId) layout(img, cur);
+
+    if (cur.s === target.s && cur.cx === target.cx && cur.cy === target.cy) {
+      running = false;
+      return;
     }
     requestAnimationFrame(tick);
   }
-  requestAnimationFrame(tick);
+
+  window.addEventListener('resize', () => {
+    const img = layers[front].img;
+    if (img) layout(img, cur);
+  });
 
   window.castpic = { handle };
 

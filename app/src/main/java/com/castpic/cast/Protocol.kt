@@ -10,9 +10,14 @@ object Protocol {
     /** Raw bytes per chunk. Base64 makes this ~60KB, under Cast's 64KB message limit. */
     const val CHUNK_BYTES = 45_000
 
-    /** @param dir swipe direction for the TV's transition: 1 next, -1 previous, 0 jump. */
-    fun load(id: Long, url: String, preload: List<String>, dir: Int = 0): String =
-        """{"type":"load","id":$id,"url":${str(url)},"preload":[${preload.joinToString(",") { str(it) }}],"dir":$dir}"""
+    /**
+     * @param url 1080p-friendly version shown first.
+     * @param hiUrl full-resolution version the TV fetches once zoomed in far enough.
+     * @param dir swipe direction for the TV's transition: 1 next, -1 previous, 0 jump.
+     */
+    fun load(id: Long, url: String, hiUrl: String, preload: List<String>, dir: Int = 0): String =
+        """{"type":"load","id":$id,"url":${str(url)},"hiUrl":${str(hiUrl)},""" +
+            """"preload":[${preload.joinToString(",") { str(it) }}],"dir":$dir}"""
 
     fun view(id: Long, v: Viewport): String =
         """{"type":"view","id":$id,"scale":${v.scale},"cx":${v.cx},"cy":${v.cy}}"""

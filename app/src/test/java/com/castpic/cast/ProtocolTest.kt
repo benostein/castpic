@@ -8,14 +8,14 @@ class ProtocolTest {
     @Test
     fun load() {
         assertEquals(
-            """{"type":"load","id":7,"url":"http://10.0.0.2:1234/p/t/7.jpg","preload":["a","b"],"dir":1}""",
-            Protocol.load(7, "http://10.0.0.2:1234/p/t/7.jpg", listOf("a", "b"), dir = 1),
+            """{"type":"load","id":7,"url":"http://10.0.0.2:1234/p/t/s/7.jpg","hiUrl":"h","preload":["a","b"],"dir":1}""",
+            Protocol.load(7, "http://10.0.0.2:1234/p/t/s/7.jpg", "h", listOf("a", "b"), dir = 1),
         )
     }
 
     @Test
     fun `load without preload`() {
-        assertEquals("""{"type":"load","id":1,"url":"u","preload":[],"dir":0}""", Protocol.load(1, "u", emptyList()))
+        assertEquals("""{"type":"load","id":1,"url":"u","hiUrl":"h","preload":[],"dir":0}""", Protocol.load(1, "u", "h", emptyList()))
     }
 
     @Test

@@ -14,8 +14,11 @@ object NetworkUtils {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val lanNetworks = cm.allNetworks.filter { network ->
             val caps = cm.getNetworkCapabilities(network) ?: return@filter false
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            // A VPN over Wi-Fi also reports TRANSPORT_WIFI, but the TV can't reach its address.
+            val isVpn = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            !isVpn && (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
         }
         lanNetworks.forEach { network ->
             cm.getLinkProperties(network)?.linkAddresses
@@ -25,7 +28,7 @@ object NetworkUtils {
         }
         // Fallback, e.g. when the phone itself is a hotspot
         return NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && !it.isLoopback }
+            .filter { it.isUp && !it.isLoopback && !it.isVirtual && !it.name.startsWith("tun") }
             .flatMap { it.inetAddresses.toList() }
             .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
             ?.hostAddress
