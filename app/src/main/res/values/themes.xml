@@ -3,7 +3,7 @@
     <style name="Theme.CastPic" parent="Theme.AppCompat.NoActionBar">
         <item name="colorPrimary">#FFED1849</item>
         <item name="colorPrimaryDark">#FF000000</item>
-        <item name="colorAccent">#FFF68CA4</item>
+        <item name="colorAccent">#FFF68BA4</item>
         <item name="android:windowBackground">#FF000000</item>
     </style>
 </resources>
