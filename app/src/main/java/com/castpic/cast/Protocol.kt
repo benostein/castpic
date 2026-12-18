@@ -1,0 +1,36 @@
+package com.castpic.cast
+
+/**
+ * Messages on the custom Cast channel. Kept as hand-built JSON so it's testable on the JVM
+ * without Android's org.json stubs.
+ */
+object Protocol {
+    const val NAMESPACE = "urn:x-cast:com.castpic.view"
+
+    /** Raw bytes per chunk. Base64 makes this ~60KB, under Cast's 64KB message limit. */
+    const val CHUNK_BYTES = 45_000
+
+    fun load(id: Long, url: String, preload: List<String>): String =
+        """{"type":"load","id":$id,"url":${str(url)},"preload":[${preload.joinToString(",") { str(it) }}]}"""
+
+    fun view(id: Long, v: Viewport): String =
+        """{"type":"view","id":$id,"scale":${v.scale},"cx":${v.cx},"cy":${v.cy}}"""
+
+    fun chunk(id: Long, index: Int, count: Int, base64: String): String =
+        """{"type":"chunk","id":$id,"i":$index,"n":$count,"data":${str(base64)}}"""
+
+    internal fun str(s: String): String = buildString(s.length + 2) {
+        append('"')
+        for (c in s) {
+            when (c) {
+                '"' -> append("\\\"")
+                '\\' -> append("\\\\")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (c < ' ') append("\\u%04x".format(c.code)) else append(c)
+            }
+        }
+        append('"')
+    }
+}
