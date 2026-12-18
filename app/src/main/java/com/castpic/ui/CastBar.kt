@@ -88,7 +88,7 @@ fun CastBar(
         val height by transition.animateDp({ springy }, label = "height") { if (it) BarHeight else FabSize }
         val corner by transition.animateDp({ springy }, label = "corner") { if (it) 22.dp else 18.dp }
         val colour by transition.animateColor({ tween(250) }, label = "colour") {
-            if (it) MaterialTheme.colorScheme.surfaceContainer else Coral
+            if (it) MaterialTheme.colorScheme.surfaceContainer else Accent
         }
         val barAlpha by transition.animateFloat(
             { if (targetState) tween(220, delayMillis = 130) else tween(100) },
@@ -135,7 +135,7 @@ fun CastBar(
                         Icon(
                             painterResource(R.drawable.ic_cast),
                             contentDescription = "Cast to TV",
-                            tint = Cream,
+                            tint = OnAccent,
                             modifier = Modifier
                                 .size(24.dp)
                                 .graphicsLayer { alpha = iconAlpha * if (connecting) pulseAlpha else 1f },
@@ -166,7 +166,7 @@ fun CastBar(
                                 Icon(
                                     painterResource(R.drawable.ic_cast_connected),
                                     contentDescription = null,
-                                    tint = Coral,
+                                    tint = Accent,
                                     modifier = Modifier.size(26.dp),
                                 )
                             }

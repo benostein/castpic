@@ -13,9 +13,9 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import com.castpic.R
 
-/** Brand accent (buttons, "on TV" highlight, scroller). Swap here to re-theme the app. */
-val Coral = Color(0xFFFF6A45)
-val Cream = Color(0xFFFFF4E6)
+/** Brand accent from the logo (Cast button, "on TV" highlight, scroller). Swap here to re-theme. */
+val Accent = Color(0xFFED1849)
+val OnAccent = Color.White
 
 /** Google Sans (OFL), the same face the TV receiver uses. Variable font, weights 400-700. */
 @OptIn(ExperimentalTextApi::class)
@@ -38,8 +38,8 @@ private val typography = Typography().run {
 }
 
 private val colours = darkColorScheme(
-    primary = Coral,
-    onPrimary = Cream,
+    primary = Accent,
+    onPrimary = OnAccent,
     background = Color.Black,
     surface = Color(0xFF161616),
     surfaceContainer = Color(0xFF1F1F1F),

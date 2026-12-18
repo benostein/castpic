@@ -138,7 +138,7 @@ fun FastScroller(
                     color = Color.Black,
                     modifier = Modifier
                         .padding(end = 12.dp)
-                        .background(Cream, RoundedCornerShape(20.dp))
+                        .background(OnAccent, RoundedCornerShape(20.dp))
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                 )
             }
@@ -169,7 +169,7 @@ fun FastScroller(
                         .padding(end = 4.dp)
                         .size(width = if (dragging) 8.dp else 6.dp, height = thumbHeight - 8.dp)
                         .border(1.dp, Color.Black.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
-                        .background(if (dragging) Coral else Color.White.copy(alpha = 0.92f), RoundedCornerShape(4.dp)),
+                        .background(if (dragging) Accent else Color.White.copy(alpha = 0.92f), RoundedCornerShape(4.dp)),
                 )
             }
         }

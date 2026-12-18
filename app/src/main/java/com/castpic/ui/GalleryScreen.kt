@@ -253,16 +253,16 @@ private fun PhotoCell(
         )
         if (!hidden) {
             if (onTv) {
-                Box(Modifier.fillMaxSize().border(3.dp, Coral))
+                Box(Modifier.fillMaxSize().border(3.dp, Accent))
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
                         .size(24.dp)
-                        .background(Coral, CircleShape),
+                        .background(Accent, CircleShape),
                 ) {
-                    Icon(painterResource(R.drawable.ic_cast), contentDescription = "On TV", tint = Cream, modifier = Modifier.size(14.dp))
+                    Icon(painterResource(R.drawable.ic_cast), contentDescription = "On TV", tint = OnAccent, modifier = Modifier.size(14.dp))
                 }
             }
         }
@@ -294,7 +294,7 @@ private fun EmptyState(text: String, action: String? = null, onAction: () -> Uni
         if (action != null) {
             Button(
                 onClick = onAction,
-                colors = ButtonDefaults.buttonColors(containerColor = Coral, contentColor = Cream),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent),
                 modifier = Modifier.padding(top = 24.dp),
             ) { Text(action) }
         }
