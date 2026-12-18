@@ -1,3 +1,9 @@
+:root {
+  --coral: #ff6a45;
+  --cream: #fff4e6;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 html, body {
   margin: 0;
   width: 100%;
@@ -14,20 +20,23 @@ html, body {
   overflow: hidden;
 }
 
+/* The layer handles photo-to-photo transitions; the img inside handles zoom/pan. */
 .layer {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  will-change: transform, opacity;
+  transition: transform 600ms var(--ease-out), opacity 450ms ease-out;
+}
+
+.layer img {
   position: absolute;
   left: 0;
   top: 0;
   max-width: none;
   max-height: none;
   transform-origin: 0 0;
-  will-change: transform, opacity;
-  opacity: 0;
-  transition: opacity 300ms ease-out;
-}
-
-.layer.visible {
-  opacity: 1;
+  will-change: transform;
 }
 
 #splash {
@@ -37,28 +46,70 @@ html, body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  transition: opacity 400ms ease-out;
+  transition: opacity 500ms ease-out, transform 700ms var(--ease-out);
 }
 
 #splash.hidden {
   opacity: 0;
+  transform: scale(0.96);
+}
+
+#splash .logo {
+  width: 160px;
+  height: 160px;
+  animation: breathe 3.2s ease-in-out infinite;
 }
 
 #splash .title {
-  font-size: 64px;
+  margin-top: 32px;
+  font-size: 56px;
   font-weight: 500;
+  letter-spacing: -0.01em;
 }
 
 #splash .hint {
-  margin-top: 12px;
-  font-size: 28px;
-  color: #9aa0a6;
+  margin-top: 10px;
+  font-size: 26px;
+  color: #8f8f8f;
 }
 
-#status {
+@keyframes breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
+
+/* Thin line along the bottom while a photo is on its way. Hidden for quick loads. */
+#progress {
   position: absolute;
-  bottom: 24px;
-  right: 32px;
-  font-size: 20px;
-  color: #9aa0a6;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 300ms ease-out;
+}
+
+#progress.visible {
+  opacity: 0.9;
+}
+
+#progress .bar {
+  height: 100%;
+  background: var(--coral);
+  transform-origin: 0 0;
+  transform: scaleX(0);
+  transition: transform 200ms linear;
+}
+
+#progress.indeterminate .bar {
+  width: 30%;
+  transform: none;
+  transition: none;
+  animation: slide 1.2s ease-in-out infinite;
+}
+
+@keyframes slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(340%); }
 }

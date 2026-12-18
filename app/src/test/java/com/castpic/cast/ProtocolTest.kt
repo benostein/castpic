@@ -8,14 +8,14 @@ class ProtocolTest {
     @Test
     fun load() {
         assertEquals(
-            """{"type":"load","id":7,"url":"http://10.0.0.2:1234/p/t/7.jpg","preload":["a","b"]}""",
-            Protocol.load(7, "http://10.0.0.2:1234/p/t/7.jpg", listOf("a", "b")),
+            """{"type":"load","id":7,"url":"http://10.0.0.2:1234/p/t/7.jpg","preload":["a","b"],"dir":1}""",
+            Protocol.load(7, "http://10.0.0.2:1234/p/t/7.jpg", listOf("a", "b"), dir = 1),
         )
     }
 
     @Test
     fun `load without preload`() {
-        assertEquals("""{"type":"load","id":1,"url":"u","preload":[]}""", Protocol.load(1, "u", emptyList()))
+        assertEquals("""{"type":"load","id":1,"url":"u","preload":[],"dir":0}""", Protocol.load(1, "u", emptyList()))
     }
 
     @Test
@@ -29,8 +29,8 @@ class ProtocolTest {
     @Test
     fun chunk() {
         assertEquals(
-            """{"type":"chunk","id":9,"i":0,"n":2,"data":"QUJD"}""",
-            Protocol.chunk(9, 0, 2, "QUJD"),
+            """{"type":"chunk","id":9,"i":0,"n":2,"dir":-1,"data":"QUJD"}""",
+            Protocol.chunk(9, 0, 2, "QUJD", dir = -1),
         )
     }
 

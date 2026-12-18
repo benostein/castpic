@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,7 +14,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
@@ -27,7 +25,15 @@ import com.castpic.ui.CastPicTheme
 import com.castpic.ui.GalleryScreen
 import com.castpic.ui.GalleryViewModel
 import com.castpic.ui.MediaAccess
-import com.castpic.ui.ViewerScreen
+import com.castpic.ui.GalleryEntries
+import com.castpic.ui.PhotoViewer
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import kotlinx.coroutines.launch
 
 // AppCompatActivity (a FragmentActivity) because the Cast device picker is a DialogFragment.
 class MainActivity : AppCompatActivity() {
@@ -44,11 +50,13 @@ class MainActivity : AppCompatActivity() {
 @Composable
 private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel()) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val photos by vm.photos.collectAsStateWithLifecycle()
     val albums by vm.albums.collectAsStateWithLifecycle()
     val album by vm.album.collectAsStateWithLifecycle()
     val loaded by vm.loaded.collectAsStateWithLifecycle()
     val castingTo by cast.deviceName.collectAsStateWithLifecycle()
+    val castingPhotoId by cast.castingPhotoId.collectAsStateWithLifecycle()
 
     var access by remember { mutableStateOf(mediaAccess(context)) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -64,14 +72,25 @@ private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel())
         if (access == MediaAccess.None) permissionLauncher.launch(mediaPermissions())
     }
 
-    var viewerIndex by rememberSaveable { mutableStateOf<Int?>(null) }
-    val index = viewerIndex
-    if (index != null && index in photos.indices) {
-        BackHandler { viewerIndex = null }
-        ViewerScreen(photos = photos, startIndex = index, cast = cast, castingTo = castingTo, onBack = { viewerIndex = null })
-    } else {
+    val entries = remember(photos) { GalleryEntries.build(photos) }
+    val gridState = rememberLazyGridState()
+    val cellBounds = remember { HashMap<Long, Rect>() }
+    var viewerStart by remember { mutableStateOf<Int?>(null) }
+    var viewerPhotoId by remember { mutableStateOf<Long?>(null) }
+    val castingPhoto = remember(photos, castingPhotoId) { photos.firstOrNull { it.id == castingPhotoId } }
+
+    fun visibleCell(photoId: Long): Rect? =
+        if (gridState.layoutInfo.visibleItemsInfo.any { it.key == photoId }) cellBounds[photoId] else null
+
+    fun open(index: Int) {
+        if (index !in photos.indices) return
+        viewerPhotoId = photos[index].id
+        viewerStart = index
+    }
+
+    Box(Modifier.fillMaxSize()) {
         GalleryScreen(
-            photos = photos,
+            entries = entries,
             loaded = loaded,
             albums = albums,
             selectedAlbum = album,
@@ -79,8 +98,38 @@ private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel())
             access = access,
             onRequestAccess = { permissionLauncher.launch(mediaPermissions()) },
             castingTo = castingTo,
-            onOpen = { viewerIndex = it },
+            castingPhoto = castingPhoto,
+            hiddenPhotoId = if (viewerStart != null) viewerPhotoId else null,
+            gridState = gridState,
+            cellBounds = cellBounds,
+            onOpen = ::open,
+            onOpenCasting = { castingPhoto?.let { open(photos.indexOf(it)) } },
+            onStopCasting = cast::stop,
         )
+
+        viewerStart?.let { start ->
+            PhotoViewer(
+                photos = photos,
+                startIndex = start,
+                cast = cast,
+                castingTo = castingTo,
+                cellBounds = ::visibleCell,
+                onPageSettled = { index ->
+                    val photo = photos.getOrNull(index) ?: return@PhotoViewer
+                    viewerPhotoId = photo.id
+                    // Keep the photo's grid cell on screen behind the viewer, so closing can land on it.
+                    val entryIndex = entries.entryIndexOf(photo.id) ?: return@PhotoViewer
+                    val visible = gridState.layoutInfo.visibleItemsInfo
+                    val columns = (visible.maxOfOrNull { it.column } ?: 0) + 1
+                    val first = visible.firstOrNull()?.index ?: 0
+                    val last = visible.lastOrNull()?.index ?: 0
+                    if (entryIndex < first + columns || entryIndex > last - columns) {
+                        scope.launch { gridState.scrollToItem((entryIndex - columns * 2).coerceAtLeast(0)) }
+                    }
+                },
+                onClosed = { viewerStart = null },
+            )
+        }
     }
 }
 

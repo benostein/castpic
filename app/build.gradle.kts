@@ -54,6 +54,7 @@ dependencies {
 
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
     implementation("me.saket.telephoto:zoomable-image-coil3:0.17.0")
+    implementation("me.saket.telephoto:flick:0.17.0")
 
     implementation("org.nanohttpd:nanohttpd:2.3.1")
 

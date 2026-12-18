@@ -46,6 +46,10 @@ class CastController private constructor(context: Context) {
     /** Friendly name of the connected Chromecast, or null when not casting. */
     val deviceName: StateFlow<String?> = _deviceName.asStateFlow()
 
+    private val _castingPhotoId = MutableStateFlow<Long?>(null)
+    /** Photo currently on the TV, or null. */
+    val castingPhotoId: StateFlow<Long?> = _castingPhotoId.asStateFlow()
+
     private var session: CastSession? = null
     private var current: LoadRequest? = null
     private var lastView: ViewUpdate? = null
@@ -55,7 +59,7 @@ class CastController private constructor(context: Context) {
     /** Latest view; the collector below sends at most ~30 per second and always the newest. */
     private val pendingView = MutableStateFlow<ViewUpdate?>(null)
 
-    private data class LoadRequest(val id: Long, val preloadIds: List<Long>)
+    private data class LoadRequest(val id: Long, val preloadIds: List<Long>, val dir: Int)
     private data class ViewUpdate(val id: Long, val viewport: Viewport)
 
     init {
@@ -75,12 +79,20 @@ class CastController private constructor(context: Context) {
 
     val isCasting: Boolean get() = session?.isConnected == true
 
-    /** Show [photoId] on the TV and let it preload the neighbours. Resets zoom to fit. */
-    fun show(photoId: Long, preloadIds: List<Long> = emptyList()) {
+    /**
+     * Show [photoId] on the TV and let it preload the neighbours. Resets zoom to fit.
+     * @param dir 1 if the user swiped to the next photo, -1 for previous, 0 otherwise.
+     */
+    fun show(photoId: Long, preloadIds: List<Long> = emptyList(), dir: Int = 0) {
         if (current?.id == photoId) return
-        current = LoadRequest(photoId, preloadIds)
+        current = LoadRequest(photoId, preloadIds, dir)
         lastView = null
+        if (isCasting) _castingPhotoId.value = photoId
         sendCurrent()
+    }
+
+    fun stop() {
+        castContext?.sessionManager?.endCurrentSession(true)
     }
 
     fun updateView(photoId: Long, viewport: Viewport) {
@@ -92,7 +104,7 @@ class CastController private constructor(context: Context) {
         if (!isCasting) return
         chunkJob?.cancel()
         if (useChunks) {
-            chunkJob = scope.launch { sendChunked(req.id) }
+            chunkJob = scope.launch { sendChunked(req.id, req.dir) }
         } else {
             val url = server.urlFor(req.id)
             if (url == null) {
@@ -101,12 +113,12 @@ class CastController private constructor(context: Context) {
                 sendCurrent()
                 return
             }
-            send(Protocol.load(req.id, url, req.preloadIds.mapNotNull(server::urlFor)))
+            send(Protocol.load(req.id, url, req.preloadIds.mapNotNull(server::urlFor), req.dir))
         }
         lastView?.let { send(Protocol.view(it.id, it.viewport)) }
     }
 
-    private suspend fun sendChunked(id: Long) {
+    private suspend fun sendChunked(id: Long, dir: Int) {
         val bytes = try {
             withContext(Dispatchers.IO) { server.encode(id, maxEdge = CHUNK_MAX_EDGE, quality = 85) }
         } catch (e: Exception) {
@@ -118,7 +130,7 @@ class CastController private constructor(context: Context) {
             val start = i * Protocol.CHUNK_BYTES
             val end = minOf(bytes.size, start + Protocol.CHUNK_BYTES)
             val b64 = Base64.encodeToString(bytes, start, end - start, Base64.NO_WRAP)
-            if (!sendAndAwait(Protocol.chunk(id, i, count, b64))) return
+            if (!sendAndAwait(Protocol.chunk(id, i, count, b64, dir))) return
         }
         lastView?.takeIf { it.id == id }?.let { send(Protocol.view(it.id, it.viewport)) }
     }
@@ -179,6 +191,7 @@ class CastController private constructor(context: Context) {
         session?.let { s -> runCatching { s.removeMessageReceivedCallbacks(Protocol.NAMESPACE) } }
         session = null
         _deviceName.value = null
+        _castingPhotoId.value = null
         useChunks = false
         current = null
         lastView = null

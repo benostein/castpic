@@ -1,9 +1,9 @@
 <resources>
     <!-- AppCompat (dark) is required by MediaRouteButton and its device picker dialog. -->
     <style name="Theme.CastPic" parent="Theme.AppCompat.NoActionBar">
-        <item name="colorPrimary">#FF1E88E5</item>
+        <item name="colorPrimary">#FFFF6A45</item>
         <item name="colorPrimaryDark">#FF000000</item>
-        <item name="colorAccent">#FF64B5F6</item>
+        <item name="colorAccent">#FFFF8A6B</item>
         <item name="android:windowBackground">#FF000000</item>
     </style>
 </resources>
