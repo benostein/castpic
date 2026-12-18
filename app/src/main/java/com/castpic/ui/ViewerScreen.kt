@@ -57,6 +57,7 @@ import me.saket.telephoto.flick.FlickToDismiss
 import me.saket.telephoto.flick.FlickToDismissState
 import me.saket.telephoto.flick.FlickToDismissState.GestureState
 import me.saket.telephoto.flick.rememberFlickToDismissState
+import me.saket.telephoto.zoomable.DoubleClickToZoomListener
 import me.saket.telephoto.zoomable.ZoomSpec
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 import me.saket.telephoto.zoomable.rememberZoomableImageState
@@ -257,6 +258,8 @@ fun PhotoViewer(
                     contentDescription = null,
                     state = zoomState,
                     onClick = { chromeVisible = !chromeVisible },
+                    // Default goes straight to max zoom (10x); Google Photos-like 2.5x feels right.
+                    onDoubleClick = DoubleClickToZoomListener.cycle(maxZoomFactor = 2.5f),
                     modifier = Modifier
                         .fillMaxSize()
                         .onSizeChanged { size = it }

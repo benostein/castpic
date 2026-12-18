@@ -58,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -242,13 +243,15 @@ private fun PhotoCell(
             .background(Color(0xFF1A1A1A))
             .clickable(onClick = onClick),
     ) {
+        // Kept composed while hidden (just invisible) so it reappears on the exact frame the
+        // closing animation lands, without a blank frame while the image reloads.
+        AsyncImage(
+            model = thumb,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f },
+        )
         if (!hidden) {
-            AsyncImage(
-                model = thumb,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
             if (onTv) {
                 Box(Modifier.fillMaxSize().border(3.dp, Coral))
                 Box(

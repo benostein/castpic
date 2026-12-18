@@ -9,7 +9,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -153,19 +152,23 @@ fun CastBar(
                             .clickable(enabled = connected && photo != null, onClick = onOpenPhoto)
                             .padding(start = 10.dp, end = 4.dp),
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Coral),
-                        ) {
+                        // Content, not a control: the photo on the TV, or a plain "connected" glyph.
+                        // (A filled accent square here looked like the button you'd just pressed.)
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(44.dp)) {
                             if (photo != null) {
                                 AsyncImage(
                                     model = MediaThumb(photo.id, photo.uri),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
+                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
                                 )
                             } else {
-                                Icon(painterResource(R.drawable.ic_cast), null, tint = Cream, modifier = Modifier.size(22.dp))
+                                Icon(
+                                    painterResource(R.drawable.ic_cast_connected),
+                                    contentDescription = null,
+                                    tint = Coral,
+                                    modifier = Modifier.size(26.dp),
+                                )
                             }
                         }
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
@@ -177,7 +180,7 @@ fun CastBar(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                if (photo != null) "Showing on TV" else "Connected. Open a photo to show it",
+                                if (photo != null) "Showing on TV" else "Open a photo to display it",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
