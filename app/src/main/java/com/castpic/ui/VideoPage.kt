@@ -72,6 +72,7 @@ import com.castpic.cast.RemoteVideo
 import com.castpic.gallery.Photo
 import kotlinx.coroutines.delay
 import kotlin.math.abs
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -327,6 +328,15 @@ private fun VideoControls(
             .distinctUntilChanged()
             .collect { scrubber.seekTo(it) }
     }
+    // Free the preview's decoder once scrubbing has stopped for a while.
+    LaunchedEffect(scrubber) {
+        snapshotFlow { scrub != null }.collectLatest { scrubbing ->
+            if (!scrubbing) {
+                delay(SCRUB_RELEASE_MS)
+                scrubber.release()
+            }
+        }
+    }
     // Single decoded frames, only if the preview player couldn't run.
     val frames = if (scrubber.failed) rememberFrameGrabber(uri) else null
     LaunchedEffect(frames, duration) {
@@ -432,7 +442,7 @@ private fun VideoControls(
         }
         if (previewAlpha > 0f && problem == null) {
             ScrubPreviewCard(
-                player = scrubber.player.takeUnless { scrubber.failed },
+                player = scrubber.player,
                 frame = frame,
                 positionMs = (lastScrub * duration).toLong(),
                 aspectRatio = aspectRatio,
@@ -458,3 +468,5 @@ private fun VideoControls(
 
 /** Lets the video start playing before preview frames compete with it for the decoder. */
 private const val PREFETCH_DELAY_MS = 800L
+/** How long after a scrub the preview player keeps its decoder, in case the user scrubs again. */
+private const val SCRUB_RELEASE_MS = 3000L

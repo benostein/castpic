@@ -247,7 +247,11 @@ private fun CastPicApp(
                     onDeleted = { vm.refresh(force = true) },
                     onClosed = {
                         viewerPhotoId = null
-                        if (shareOnly) onFinish()
+                        if (shareOnly) {
+                            // Finishing drops our access to the shared file, so take it off the TV first.
+                            cast.clear()
+                            onFinish()
+                        }
                     },
                 )
         }

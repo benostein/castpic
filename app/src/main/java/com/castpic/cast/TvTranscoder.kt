@@ -21,6 +21,7 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import com.castpic.gallery.Photo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -35,7 +36,7 @@ import kotlin.coroutines.resume
  * encoder via Media3 Transformer. Results are cached, so each video converts only once.
  */
 @OptIn(UnstableApi::class)
-class TvTranscoder(context: Context) {
+class TvTranscoder(context: Context, private val inUse: () -> Set<File> = { emptySet() }) {
 
     private val app = context.applicationContext
     private val dir = File(app.cacheDir, "tv-video")
@@ -69,15 +70,17 @@ class TvTranscoder(context: Context) {
         val out = withContext(Dispatchers.IO) { outputFor(item)?.also { dir.mkdirs() } } ?: return null
         if (out.exists()) return out
         // Written beside the result and renamed when complete, so a half-done file is never served.
-        val part = File(dir, out.nameWithoutExtension + ".part.mp4")
-        val ok = withContext(Dispatchers.Main) { export(item, part, onProgress) }
-        return withContext(Dispatchers.IO) {
-            if (!ok || !part.renameTo(out)) {
-                part.delete()
-                return@withContext null
+        val part = File(dir, out.nameWithoutExtension + PART_SUFFIX)
+        try {
+            val ok = withContext(Dispatchers.Main) { export(item, part, onProgress) }
+            return withContext(Dispatchers.IO) {
+                if (!ok || !part.renameTo(out)) return@withContext null
+                evictOldest(keep = inUse() + out)
+                out.takeIf { it.exists() }
             }
-            evictOldest()
-            out
+        } finally {
+            // Also runs when cancelled, so abandoned conversions don't pile up.
+            withContext(NonCancellable + Dispatchers.IO) { part.delete() }
         }
     }
 
@@ -141,12 +144,18 @@ class TvTranscoder(context: Context) {
         return File(dir, "$key.mp4")
     }
 
-    /** Keeps the cache under [MAX_CACHE_BYTES], dropping the least recently used first. */
-    private fun evictOldest() {
-        val files = dir.listFiles { f -> f.name.endsWith(".mp4") && !f.name.endsWith(".part.mp4") }
-            ?.sortedByDescending { it.lastModified() } ?: return
-        var total = 0L
-        for (f in files) {
+    /**
+     * Keeps the cache under [MAX_CACHE_BYTES], dropping the least recently used first. Files in
+     * [keep] (just converted, or still being served) count towards the total but stay.
+     * Leftover partial files from conversions that never finished are removed.
+     */
+    private fun evictOldest(keep: Set<File>) {
+        val all = dir.listFiles() ?: return
+        val stale = System.currentTimeMillis() - STALE_PART_MS
+        all.filter { it.name.endsWith(PART_SUFFIX) && it.lastModified() < stale }.forEach { it.delete() }
+        val files = all.filter { it.name.endsWith(".mp4") && !it.name.endsWith(PART_SUFFIX) }
+        var total = files.filter { it in keep }.sumOf { it.length() }
+        for (f in files.filterNot { it in keep }.sortedByDescending { it.lastModified() }) {
             total += f.length()
             if (total > MAX_CACHE_BYTES) f.delete()
         }
@@ -157,6 +166,9 @@ class TvTranscoder(context: Context) {
         const val MAX_SHORT_SIDE = 1080
         const val PROGRESS_INTERVAL_MS = 250L
         const val MAX_CACHE_BYTES = 1L shl 30 // 1GB
+        const val PART_SUFFIX = ".part.mp4"
+        /** A partial file this old belongs to a conversion that was killed with the app. */
+        const val STALE_PART_MS = 60 * 60 * 1000L
         val mainHandler = Handler(Looper.getMainLooper())
     }
 }

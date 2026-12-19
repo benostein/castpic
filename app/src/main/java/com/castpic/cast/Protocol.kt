@@ -35,8 +35,14 @@ object Protocol {
     /** Asks the receiver which video codecs it can decode; it replies with `caps`. */
     fun hello(): String = """{"type":"hello"}"""
 
+    /** Nothing to show any more: the TV goes back to its splash. */
+    fun clear(): String = """{"type":"clear"}"""
+
     /** Conversion progress for video [id], 0 to 1, shown as a line on the TV. */
     fun progress(id: Long, fraction: Float): String = """{"type":"progress","id":$id,"p":$fraction}"""
+
+    /** Hides the TV's progress line for video [id]: the conversion failed, so the still stays. */
+    fun progressFailed(id: Long): String = progress(id, -1f)
 
     fun view(id: Long, v: Viewport): String =
         """{"type":"view","id":$id,"scale":${v.scale},"cx":${v.cx},"cy":${v.cy},"px":${v.px},"py":${v.py}}"""

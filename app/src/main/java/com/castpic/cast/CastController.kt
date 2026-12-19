@@ -4,21 +4,28 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
+import androidx.mediarouter.media.MediaRouteSelector
 import com.castpic.gallery.Photo
 import com.castpic.server.PhotoServer
 import com.castpic.server.PhotoServer.PhotoSize
-import androidx.mediarouter.media.MediaRouteSelector
 import com.google.android.gms.cast.Cast
-import com.google.android.gms.cast.framework.CastState
-import com.google.android.gms.cast.framework.CastStateListener
 import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.CastSession
+import com.google.android.gms.cast.framework.CastState
+import com.google.android.gms.cast.framework.CastStateListener
 import com.google.android.gms.cast.framework.SessionManagerListener
+import java.io.File
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,7 +36,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
-import kotlin.coroutines.resume
 
 /**
  * Owns the Cast session: tells the receiver which photo or video to show, mirrors the
@@ -45,7 +51,7 @@ class CastController private constructor(context: Context) {
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val server = PhotoServer(app)
-    private val transcoder = TvTranscoder(app)
+    private val transcoder = TvTranscoder(app, inUse = server::convertedFiles)
     private val castContext: CastContext? = try {
         @Suppress("DEPRECATION")
         CastContext.getSharedInstance(app)
@@ -89,6 +95,18 @@ class CastController private constructor(context: Context) {
     private var videoJob: Job? = null
     /** What the TV can decode, once it has said (in reply to hello). */
     private val tvCodecs = MutableStateFlow<TvCodecs?>(null)
+    /**
+     * The conversion under way, if any. It isn't tied to [videoJob], so re-sending the same video
+     * (swiping away and back, a resumed session) picks it up instead of starting again. Starting
+     * another video's conversion cancels it, so only one runs at a time.
+     */
+    private var conversion: Conversion? = null
+    /** Videos the TV said it could decode but then couldn't, so they get converted after all. */
+    private val mustConvert = mutableSetOf<Long>()
+    /** The video on the TV is a converted copy, so if it still fails there's no more to try. */
+    private var sentConverted: Long? = null
+
+    private class Conversion(val itemId: Long, val progress: MutableStateFlow<Float>, val result: Deferred<File?>)
 
     /** Latest view; the collector below sends at most ~30 per second and always the newest. */
     private val pendingView = MutableStateFlow<ViewUpdate?>(null)
@@ -131,6 +149,24 @@ class CastController private constructor(context: Context) {
         _remoteVideo.value = if (item.isVideo) RemoteVideo(item.id, SystemClock.elapsedRealtime()) else null
         if (isCasting) _castingPhotoId.value = item.id
         sendCurrent()
+    }
+
+    /**
+     * Takes the item off the TV, back to its splash, and stops serving it. Used when a shared item
+     * is closed: the app loses read access to it, so the TV couldn't keep fetching it anyway.
+     */
+    fun clear() {
+        if (current == null) return
+        chunkJob?.cancel()
+        videoJob?.cancel()
+        conversion?.result?.cancel()
+        conversion = null
+        current = null
+        lastView = null
+        _remoteVideo.value = null
+        _castingPhotoId.value = null
+        server.disallowAll()
+        send(Protocol.clear())
     }
 
     fun play(videoId: Long) = control(videoId, Protocol.play(videoId)) { it.copy(playing = true) }
@@ -219,36 +255,66 @@ class CastController private constructor(context: Context) {
      */
     private suspend fun sendVideo(req: LoadRequest, posterUrl: String, hiUrl: String, videoUrl: String) {
         val codecs = withTimeoutOrNull(CODECS_WAIT_MS) { tvCodecs.filterNotNull().first() } ?: TvCodecs.H264_ONLY
-        if (codecs.canPlay(transcoder.videoMime(req.item))) {
+        if (req.id !in mustConvert && codecs.canPlay(transcoder.videoMime(req.item))) {
+            sentConverted = null
             send(Protocol.video(req.id, videoUrl, posterUrl, req.dir))
             return
         }
         val cached = transcoder.cached(req.item)
         val file = cached ?: run {
-            Log.i(TAG, "TV can't decode video ${req.id}; converting it")
             send(Protocol.load(req.id, posterUrl, hiUrl, emptyList(), req.dir))
-            updateVideo(req.id) { it.copy(preparing = 0f) }
-            var shown = -1
-            transcoder.convert(req.item) { p ->
-                updateVideo(req.id) { it.copy(preparing = p) }
-                val percent = (p * 100).toInt()
-                if (percent != shown) {
-                    shown = percent
-                    send(Protocol.progress(req.id, p))
+            val job = conversion?.takeIf { it.itemId == req.id && it.result.isActive } ?: startConversion(req.item)
+            coroutineScope {
+                val relay = launch {
+                    var shown = -1
+                    job.progress.collect { p ->
+                        updateVideo(req.id) { it.copy(preparing = p) }
+                        val percent = (p * 100).toInt()
+                        if (percent != shown) {
+                            shown = percent
+                            send(Protocol.progress(req.id, p))
+                        }
+                    }
+                }
+                try {
+                    job.result.await()
+                } catch (e: CancellationException) {
+                    ensureActive() // we were cancelled, not the conversion; stop here
+                    null
+                } finally {
+                    relay.cancel()
                 }
             }
         }
         if (current?.id != req.id) return
+        updateVideo(req.id) { it.copy(preparing = null) }
         if (file == null) {
-            // The still frame is already on the TV; say why on the phone.
-            updateVideo(req.id) { it.copy(preparing = null) }
+            // Leave the still frame on the TV, without the progress line, and say why on the phone.
+            send(Protocol.progressFailed(req.id))
             markVideoFailed(req.id)
             return
         }
         server.useConverted(req.id, file)
-        updateVideo(req.id) { it.copy(preparing = null) }
+        sentConverted = req.id
         // After converting, the still is already up, so swap in place rather than slide again.
         send(Protocol.video(req.id, videoUrl, posterUrl, if (cached != null) req.dir else 0))
+    }
+
+    private fun startConversion(item: Photo): Conversion {
+        Log.i(TAG, "TV can't decode video ${item.id}; converting it")
+        conversion?.result?.cancel()
+        val progress = MutableStateFlow(0f)
+        val result = scope.async {
+            try {
+                transcoder.convert(item) { progress.value = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Converting video ${item.id} failed", e)
+                null
+            }
+        }
+        return Conversion(item.id, progress, result).also { conversion = it }
     }
 
     private inline fun updateVideo(id: Long, change: (RemoteVideo) -> RemoteVideo) {
@@ -311,7 +377,13 @@ class CastController private constructor(context: Context) {
                 if (server.wasRequested(id)) {
                     // The TV reached us, so HTTP works; this item itself failed (deleted, odd format,
                     // or a video codec the TV can't decode). Show a video's still frame instead.
-                    if (req.item.isVideo && _remoteVideo.value?.failed == false) {
+                    if (req.item.isVideo && _remoteVideo.value?.failed == false && sentConverted != id && id !in mustConvert) {
+                        // It said it could decode this format, but not this file (4K, 10-bit HDR or a
+                        // high level, say). A converted copy will play.
+                        Log.w(TAG, "Receiver couldn't play video $id; converting it")
+                        mustConvert += id
+                        sendCurrent()
+                    } else if (req.item.isVideo && _remoteVideo.value?.failed == false) {
                         Log.w(TAG, "Receiver couldn't play video $id; showing a still frame")
                         markVideoFailed(id)
                         sendCurrent()
@@ -363,6 +435,10 @@ class CastController private constructor(context: Context) {
     private fun detach() {
         chunkJob?.cancel()
         videoJob?.cancel()
+        conversion?.result?.cancel()
+        conversion = null
+        mustConvert.clear()
+        sentConverted = null
         tvCodecs.value = null
         session?.let { s ->
             runCatching { s.removeMessageReceivedCallbacks(Protocol.NAMESPACE) }

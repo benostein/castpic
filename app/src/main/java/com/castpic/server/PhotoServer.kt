@@ -95,6 +95,12 @@ class PhotoServer(context: Context) {
         while (allowed.size > MAX_ALLOWED) allowed.remove(allowed.keys.first())
     }
 
+    /** Stops serving everything until the next [allow]. */
+    fun disallowAll() {
+        synchronized(allowed) { allowed.clear() }
+        converted.clear()
+    }
+
     private fun allowedItem(id: Long): Photo? = synchronized(allowed) { allowed[id] }
 
     private fun isVideo(id: Long): Boolean? = allowedItem(id)?.isVideo
@@ -105,6 +111,9 @@ class PhotoServer(context: Context) {
     fun useConverted(id: Long, file: File) {
         converted[id] = file
     }
+
+    /** Converted files the TV may still fetch, which mustn't be evicted from the cache. */
+    fun convertedFiles(): Set<File> = converted.values.toSet()
 
     /** URL the Chromecast can fetch, or null if the server isn't running or there's no LAN. */
     fun urlFor(photoId: Long, size: PhotoSize = PhotoSize.Standard): String? {

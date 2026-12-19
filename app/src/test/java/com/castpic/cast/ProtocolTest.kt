@@ -50,6 +50,14 @@ class ProtocolTest {
     }
 
     @Test
+    fun `session and progress messages`() {
+        assertEquals("""{"type":"hello"}""", Protocol.hello())
+        assertEquals("""{"type":"clear"}""", Protocol.clear())
+        assertEquals("""{"type":"progress","id":4,"p":0.5}""", Protocol.progress(4, 0.5f))
+        assertEquals("""{"type":"progress","id":4,"p":-1.0}""", Protocol.progressFailed(4))
+    }
+
+    @Test
     fun `strings are escaped`() {
         assertEquals("\"a\\\"b\\\\c\\n\\u0001\"", Protocol.str("a\"b\\c\n\u0001"))
     }

@@ -51,39 +51,48 @@ import java.util.concurrent.Executors
  * MediaMetadataRetriever started a decoder and decoded from the last keyframe for every frame,
  * which on a video with sparse keyframes (WhatsApp: one every 10s) was slow and laggy.
  * Reads the file on the phone, so it works while casting too. Audio is switched off entirely.
+ *
+ * The player only exists while scrubbing (created on the first seek, released a little after the
+ * last), so it doesn't hold a second hardware decoder that the main player may need.
  */
 @OptIn(UnstableApi::class)
-class ScrubPlayer(context: Context, uri: Uri) : Player.Listener {
-    val player: ExoPlayer = ExoPlayer.Builder(context).build()
+class ScrubPlayer(private val context: Context, private val uri: Uri) : Player.Listener {
+    var player by mutableStateOf<ExoPlayer?>(null)
+        private set
 
     /** The device couldn't run a second decoder (or this video); fall back to [FrameGrabber]. */
     var failed by mutableStateOf(false)
         private set
 
-    init {
-        player.addListener(this)
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+    private fun create(): ExoPlayer = ExoPlayer.Builder(context).build().also {
+        it.addListener(this)
+        it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
             .build()
-        player.volume = 0f
-        player.setScrubbingModeEnabled(true)
-        player.setMediaItem(MediaItem.fromUri(uri))
-        player.playWhenReady = false
-        player.prepare()
+        it.volume = 0f
+        it.setScrubbingModeEnabled(true)
+        it.setMediaItem(MediaItem.fromUri(uri))
+        it.playWhenReady = false
+        it.prepare()
+        player = it
     }
 
     override fun onPlayerError(error: PlaybackException) {
         Log.w("ScrubPlayer", "Preview player failed; using single frames", error)
         failed = true
+        release()
     }
 
     fun seekTo(positionMs: Long) {
-        if (!failed) player.seekTo(positionMs)
+        if (!failed) (player ?: create()).seekTo(positionMs)
     }
 
+    /** Frees the decoder. The next [seekTo] starts a new player. */
     fun release() {
-        player.removeListener(this)
-        player.release()
+        val p = player ?: return
+        player = null
+        p.removeListener(this)
+        p.release()
     }
 }
 

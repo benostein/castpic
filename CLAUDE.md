@@ -24,7 +24,7 @@ Two halves that must stay in sync:
 - `app/` - Android app (Kotlin, Jetpack Compose, minSdk 28 for `ImageDecoder`).
 - `receiver/` - plain HTML/JS page the Chromecast loads, hosted on HTTPS.
 
-The contract between them is the custom Cast channel `urn:x-cast:com.castpic.view`, defined in `app/.../cast/Protocol.kt` and handled in `receiver.js` `handle(msg)`. Messages are `hello`, `load`, `view`, `chunk`, `video`, `progress`, `play`, `pause` and `seek`; the receiver replies `caps` (to `hello`: which codecs beyond H.264 it can decode), `loaded`, `error` and (for videos) `status`. Changing a message shape means changing both sides.
+The contract between them is the custom Cast channel `urn:x-cast:com.castpic.view`, defined in `app/.../cast/Protocol.kt` and handled in `receiver.js` `handle(msg)`. Messages are `hello`, `load`, `view`, `chunk`, `video`, `progress`, `play`, `pause`, `seek` and `clear`; the receiver replies `caps` (to `hello`: which codecs beyond H.264 it can decode), `loaded`, `error` and (for videos) `status`. Changing a message shape means changing both sides.
 
 Flow when casting:
 

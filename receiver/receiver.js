@@ -8,7 +8,8 @@
 //   {type:"video", id, url, poster, dir}                   play a video (poster shown while it buffers)
 //   {type:"play" | "pause", id} / {type:"seek", id, t}     control the video; t in ms
 //   {type:"hello"}                                         asks which video codecs the TV can decode
-//   {type:"progress", id, p}                               phone is converting video id; p from 0 to 1
+//   {type:"progress", id, p}                               phone is converting video id; p from 0 to 1, or -1 if it gave up
+//   {type:"clear"}                                         nothing to show any more; back to the splash
 // url is sized for a 1080p screen; hiUrl is full resolution, fetched only once zoomed in.
 // dir: 1 = swiped to next item, -1 = previous, 0 = jumped. Drives the transition direction.
 // Replies: {type:"loaded", id} / {type:"error", id}
@@ -77,12 +78,17 @@
       case 'seek':
         if (video && msg.id === shownId) video.currentTime = msg.t / 1000;
         break;
+      case 'clear':
+        clear();
+        break;
       case 'hello':
         reply({ type: 'caps', ...videoCaps() });
         break;
       case 'progress':
         // The phone is converting this video into something the TV can decode.
-        if (msg.id === pendingId) {
+        if (msg.id === pendingId && msg.p < 0) {
+          stopProgress();
+        } else if (msg.id === pendingId) {
           clearTimeout(progressTimer);
           progress.classList.remove('indeterminate');
           progress.classList.add('visible');
@@ -278,22 +284,44 @@
     outgoing.el.style.transform = exitTo(dir);
     outgoing.el.style.opacity = '0';
     outgoing.el.style.zIndex = '1';
-    // Free the old image once it's off screen (cancelled if the layer is reused first).
-    outgoing.freeTimer = setTimeout(() => {
-      releaseMedia(outgoing.img);
-      outgoing.el.replaceChildren();
-      outgoing.img = null;
-      if (outgoing.blobUrl) URL.revokeObjectURL(outgoing.blobUrl);
-      outgoing.blobUrl = null;
-    }, TRANSITION_MS);
+    freeWhenHidden(outgoing);
 
     hideSplash();
+  }
+
+  // Free a layer's image once it's off screen (cancelled if the layer is reused first).
+  function freeWhenHidden(layer) {
+    layer.freeTimer = setTimeout(() => {
+      releaseMedia(layer.img);
+      layer.el.replaceChildren();
+      layer.img = null;
+      if (layer.blobUrl) URL.revokeObjectURL(layer.blobUrl);
+      layer.blobUrl = null;
+    }, TRANSITION_MS);
+  }
+
+  // The phone stopped showing anything (e.g. a shared item was closed): fade out to the splash.
+  function clear() {
+    pendingId = null;
+    shownId = null;
+    hiUrl = null;
+    chunks = null;
+    stopProgress();
+    if (video) video.pause();
+    video = null;
+    const layer = layers[front];
+    layer.el.style.transform = exitTo(0);
+    layer.el.style.opacity = '0';
+    freeWhenHidden(layer);
+    splash.style.display = '';
+    splash.getBoundingClientRect(); // so the fade back in animates
+    splash.classList.remove('hidden');
   }
 
   function hideSplash() {
     if (splash.classList.contains('hidden')) return;
     splash.classList.add('hidden');
-    setTimeout(() => { splash.style.display = 'none'; }, 800);
+    setTimeout(() => { if (splash.classList.contains('hidden')) splash.style.display = 'none'; }, 800);
   }
 
   // Swap in the full-resolution image once zoomed in enough to see the difference.
