@@ -1,6 +1,5 @@
 package com.castpic.server
 
-import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -10,7 +9,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
-import android.provider.MediaStore
+import android.net.Uri
 import android.util.Log
 import android.util.LruCache
 import com.castpic.gallery.Photo
@@ -50,8 +49,11 @@ class PhotoServer(context: Context) {
     private var httpd: Httpd? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
-    /** Recently cast ids, newest last, mapped to whether each is a video. Only these can be fetched. */
-    private val allowed = LinkedHashMap<Long, Boolean>()
+    /**
+     * Recently cast items by id, newest last. Only these can be fetched. Kept whole because
+     * shared items aren't in MediaStore, so their URIs can't be rebuilt from the id.
+     */
+    private val allowed = LinkedHashMap<Long, Photo>()
     /** Ids the TV has actually requested, so we can tell "blocked" apart from "failed". */
     private val requested = ConcurrentHashMap.newKeySet<Long>()
     /** Encodes in progress, so concurrent requests for one photo share the work. */
@@ -83,11 +85,13 @@ class PhotoServer(context: Context) {
 
     /** Lets the TV fetch these items (the one being shown plus neighbours to preload). */
     fun allow(items: Collection<Photo>) = synchronized(allowed) {
-        items.forEach { allowed.remove(it.id); allowed[it.id] = it.isVideo }
+        items.forEach { allowed.remove(it.id); allowed[it.id] = it }
         while (allowed.size > MAX_ALLOWED) allowed.remove(allowed.keys.first())
     }
 
-    private fun isVideo(id: Long): Boolean? = synchronized(allowed) { allowed[id] }
+    private fun allowedItem(id: Long): Photo? = synchronized(allowed) { allowed[id] }
+
+    private fun isVideo(id: Long): Boolean? = allowedItem(id)?.isVideo
 
     fun wasRequested(photoId: Long) = photoId in requested
 
@@ -129,7 +133,8 @@ class PhotoServer(context: Context) {
     }
 
     private fun decodeAndCompress(photoId: Long, size: PhotoSize): ByteArray {
-        val bitmap = if (isVideo(photoId) == true) videoFrame(photoId, size) else decodePhoto(photoId, size)
+        val item = allowedItem(photoId) ?: error("Photo $photoId isn't allowed")
+        val bitmap = if (item.isVideo) videoFrame(item.uri, size) else decodePhoto(item.uri, size)
         return ByteArrayOutputStream().use { out ->
             bitmap.compress(Bitmap.CompressFormat.JPEG, size.quality, out)
             bitmap.recycle()
@@ -137,8 +142,7 @@ class PhotoServer(context: Context) {
         }
     }
 
-    private fun decodePhoto(photoId: Long, size: PhotoSize): Bitmap {
-        val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photoId)
+    private fun decodePhoto(uri: Uri, size: PhotoSize): Bitmap {
         val source = ImageDecoder.createSource(context.contentResolver, uri)
         return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val w = info.size.width
@@ -155,18 +159,16 @@ class PhotoServer(context: Context) {
     }
 
     /** A representative frame (the one the system picks for thumbnails), rotation applied. */
-    private fun videoFrame(videoId: Long, size: PhotoSize): Bitmap {
+    private fun videoFrame(uri: Uri, size: PhotoSize): Bitmap {
         val retriever = MediaMetadataRetriever()
         try {
-            retriever.setDataSource(context, videoUri(videoId))
+            retriever.setDataSource(context, uri)
             return retriever.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, size.maxEdge, size.maxEdge)
-                ?: error("No frame in video $videoId")
+                ?: error("No frame in video $uri")
         } finally {
             retriever.release()
         }
     }
-
-    private fun videoUri(videoId: Long) = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, videoId)
 
     private fun startHttpd() {
         val ip = lanIp
@@ -234,7 +236,7 @@ class PhotoServer(context: Context) {
 
         /** Streams the original file. The TV asks for byte ranges as it plays and seeks. */
         private fun serveVideo(id: Long, rangeHeader: String?): Response {
-            val uri = videoUri(id)
+            val uri = allowedItem(id)?.uri ?: return forbidden()
             val afd = try {
                 context.contentResolver.openAssetFileDescriptor(uri, "r")
             } catch (e: Exception) {

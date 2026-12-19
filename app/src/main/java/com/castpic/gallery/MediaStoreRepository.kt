@@ -22,6 +22,12 @@ data class Photo(
     val durationMs: Long = 0,
 ) {
     val aspectRatio: Float get() = if (width > 0 && height > 0) width.toFloat() / height else 4f / 3f
+
+    /**
+     * Shared or opened from another app rather than found in MediaStore. These have negative ids
+     * ([ExternalIds]) and no system thumbnail, and can't be deleted or looked up in MediaStore.
+     */
+    val isExternal: Boolean get() = id < 0
 }
 
 class MediaStoreRepository(context: Context) {

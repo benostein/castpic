@@ -139,7 +139,8 @@ fun CastBar(
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(44.dp)) {
                             if (photo != null) {
                                 AsyncImage(
-                                    model = MediaThumb(photo.id, photo.uri),
+                                    // Shared items have no system thumbnail; Coil decodes them instead.
+                                    model = if (photo.isExternal) photo.uri else MediaThumb(photo.id, photo.uri),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)),
