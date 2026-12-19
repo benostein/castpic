@@ -3,7 +3,8 @@
 // Messages on NS (JSON):
 //   {type:"load",  id, url, hiUrl, preload:[url...], dir}  show photo, reset to fit
 //   {type:"chunk", id, i, n, dir, data:<base64>}           same, image sent in pieces over Cast
-//   {type:"view",  id, scale, cx, cy}                      scale relative to fit; centre in image fractions
+//   {type:"view",  id, scale, cx, cy, px, py}              scale relative to fit; centre in image fractions;
+//                                                          pan position, 0 at the left/top edge to 1 at the right/bottom
 //   {type:"video", id, url, poster, dir}                   play a video (poster shown while it buffers)
 //   {type:"play" | "pause", id} / {type:"seek", id, t}     control the video; t in ms
 //   {type:"hello"}                                         asks which video codecs the TV can decode
@@ -40,8 +41,8 @@
   let shownId = null;   // photo on screen
   let pendingId = null; // photo being loaded (equals shownId once loaded)
   let hiUrl = null;     // full-resolution URL for the shown photo, until fetched
-  const target = { s: 1, cx: 0.5, cy: 0.5 };
-  const cur = { s: 1, cx: 0.5, cy: 0.5 };
+  const target = { s: 1, cx: 0.5, cy: 0.5, px: 0.5, py: 0.5 };
+  const cur = { ...target };
   let preloads = [];
   let chunks = null;
   let progressTimer = 0;
@@ -50,7 +51,7 @@
   let reply = (msg) => DEBUG && console.log('reply', msg);
 
   function resetView(v) {
-    v.s = 1; v.cx = 0.5; v.cy = 0.5;
+    v.s = 1; v.cx = 0.5; v.cy = 0.5; v.px = 0.5; v.py = 0.5;
   }
 
   function handle(msg) {
@@ -93,6 +94,9 @@
           target.s = Math.max(1, msg.scale);
           target.cx = msg.cx;
           target.cy = msg.cy;
+          // Older apps only send the centre; layout falls back to it when these are null.
+          target.px = msg.px ?? null;
+          target.py = msg.py ?? null;
           maybeLoadHiRes();
           animate();
         }
@@ -348,8 +352,10 @@
 
   // ---- Zoom/pan ------------------------------------------------------------
 
-  // Place the image so the phone's visible centre is at the screen centre,
-  // at the same zoom relative to "fit", without showing empty space past the edges.
+  // Place the image at the same zoom relative to "fit" and the same pan position as the phone,
+  // without showing empty space past the edges. Pan position rather than centre, because the
+  // TV shows a different amount of the photo than the phone: a portrait photo panned to its
+  // bottom edge on the phone stays on its bottom edge here, instead of stopping short of it.
   function layout(img, v) {
     if (img.tagName !== 'IMG') return; // videos are fitted by CSS
     const W = window.innerWidth, H = window.innerHeight;
@@ -357,11 +363,16 @@
     if (!iw || !ih) return;
     const k = Math.min(W / iw, H / ih) * v.s;
     const dw = iw * k, dh = ih * k;
-    let x = W / 2 - v.cx * dw;
-    let y = H / 2 - v.cy * dh;
-    x = dw <= W ? (W - dw) / 2 : Math.min(0, Math.max(W - dw, x));
-    y = dh <= H ? (H - dh) / 2 : Math.min(0, Math.max(H - dh, y));
+    const x = place(W, dw, v.px, v.cx);
+    const y = place(H, dh, v.py, v.cy);
     img.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${k})`;
+  }
+
+  // Offset along one axis: centred if the image fits, else by pan position (or centre, clamped).
+  function place(screen, size, pan, centre) {
+    if (size <= screen) return (screen - size) / 2;
+    if (pan != null) return (screen - size) * pan;
+    return Math.min(0, Math.max(screen - size, screen / 2 - centre * size));
   }
 
   // The frame loop only runs while the view is moving; it stops once it settles.
@@ -383,19 +394,23 @@
     // Ease scale in log space so zooming feels even at every level.
     const ls = Math.log(cur.s) + (Math.log(target.s) - Math.log(cur.s)) * a;
     cur.s = Math.abs(ls - Math.log(target.s)) < 1e-4 ? target.s : Math.exp(ls);
-    cur.cx += (target.cx - cur.cx) * a;
-    cur.cy += (target.cy - cur.cy) * a;
-    if (Math.abs(target.cx - cur.cx) < 1e-5) cur.cx = target.cx;
-    if (Math.abs(target.cy - cur.cy) < 1e-5) cur.cy = target.cy;
+    for (const k of ['cx', 'cy', 'px', 'py']) cur[k] = approach(cur[k], target[k], a);
 
     const img = layers[front].img;
     if (img && shownId === pendingId) layout(img, cur);
 
-    if (cur.s === target.s && cur.cx === target.cx && cur.cy === target.cy) {
+    if (['s', 'cx', 'cy', 'px', 'py'].every((k) => cur[k] === target[k])) {
       running = false;
       return;
     }
     requestAnimationFrame(tick);
+  }
+
+  // Eases a fraction towards its target, snapping once close. Null (no pan position) snaps at once.
+  function approach(c, t, a) {
+    if (c == null || t == null) return t;
+    const n = c + (t - c) * a;
+    return Math.abs(t - n) < 1e-5 ? t : n;
   }
 
   window.addEventListener('resize', () => {

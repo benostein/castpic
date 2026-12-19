@@ -39,7 +39,7 @@ object Protocol {
     fun progress(id: Long, fraction: Float): String = """{"type":"progress","id":$id,"p":$fraction}"""
 
     fun view(id: Long, v: Viewport): String =
-        """{"type":"view","id":$id,"scale":${v.scale},"cx":${v.cx},"cy":${v.cy}}"""
+        """{"type":"view","id":$id,"scale":${v.scale},"cx":${v.cx},"cy":${v.cy},"px":${v.px},"py":${v.py}}"""
 
     fun chunk(id: Long, index: Int, count: Int, base64: String, dir: Int = 0): String =
         """{"type":"chunk","id":$id,"i":$index,"n":$count,"dir":$dir,"data":${str(base64)}}"""

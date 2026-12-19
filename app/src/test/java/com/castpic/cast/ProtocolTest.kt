@@ -21,8 +21,8 @@ class ProtocolTest {
     @Test
     fun view() {
         assertEquals(
-            """{"type":"view","id":3,"scale":2.5,"cx":0.25,"cy":0.75}""",
-            Protocol.view(3, Viewport(2.5f, 0.25f, 0.75f)),
+            """{"type":"view","id":3,"scale":2.5,"cx":0.25,"cy":0.75,"px":0.0,"py":1.0}""",
+            Protocol.view(3, Viewport(2.5f, 0.25f, 0.75f, 0f, 1f)),
         )
     }
 
