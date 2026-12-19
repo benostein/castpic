@@ -1,10 +1,13 @@
 package com.castpic
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.widget.Toast
+import androidx.activity.viewModels
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,6 +16,11 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,6 +35,8 @@ import com.castpic.ui.GalleryScreen
 import com.castpic.ui.GalleryViewModel
 import com.castpic.ui.MediaAccess
 import com.castpic.ui.PhotoViewer
+import com.castpic.ui.SharedViewModel
+import com.castpic.gallery.SharedMedia
 import com.castpic.ui.CastBarSpace
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.geometry.Offset
@@ -47,13 +57,36 @@ import kotlinx.coroutines.launch
 
 // AppCompatActivity (a FragmentActivity) because the Cast device picker is a DialogFragment.
 class MainActivity : AppCompatActivity() {
+    private val shared: SharedViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val cast = CastController.get(this)
+        // Started by a share or "Open with" (usually in the other app's task): show just the
+        // shared items, and go back to that app when they're closed, like Google Photos does.
+        val shareOnly = isShare(intent)
+        // A recreated activity still has its intent; only read it again if the items were lost
+        // with the process (the grant lasts as long as the activity, so that usually works).
+        if (shareOnly && (savedInstanceState == null || shared.batch.value == null)) handleShare(intent)
         setContent {
-            CastPicTheme { CastPicApp(cast) }
+            CastPicTheme { CastPicApp(cast, shareOnly = shareOnly, onFinish = ::finish, sharedVm = shared) }
         }
+    }
+
+    // Sharing again while this activity is on top.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (isShare(intent)) handleShare(intent)
+    }
+
+    /** Reopening from Recents replays the original share, whose grant may be long gone. */
+    private fun isShare(intent: Intent) =
+        (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0 && SharedMedia.from(intent) != null
+
+    private fun handleShare(intent: Intent) {
+        SharedMedia.from(intent)?.let(shared::open)
     }
 
     // While casting, the volume buttons control the TV, as in Google Photos. Android doesn't
@@ -72,7 +105,13 @@ class MainActivity : AppCompatActivity() {
 }
 
 @Composable
-private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel()) {
+private fun CastPicApp(
+    cast: CastController,
+    shareOnly: Boolean,
+    onFinish: () -> Unit,
+    sharedVm: SharedViewModel,
+    vm: GalleryViewModel = viewModel(),
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val gallery by vm.gallery.collectAsStateWithLifecycle()
@@ -83,6 +122,8 @@ private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel())
     val castingTo by cast.deviceName.collectAsStateWithLifecycle()
     val castingPhotoId by cast.castingPhotoId.collectAsStateWithLifecycle()
     val photos = gallery.photos
+    val sharedBatch by sharedVm.batch.collectAsStateWithLifecycle()
+    val sharedPhotos = sharedBatch?.photos.orEmpty()
 
     var access by remember { mutableStateOf(mediaAccess(context)) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -91,10 +132,12 @@ private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel())
     }
     LifecycleResumeEffect(Unit) {
         access = mediaAccess(context)
-        if (access != MediaAccess.None) vm.refresh()
+        if (access != MediaAccess.None && !shareOnly) vm.refresh()
         onPauseOrDispose {}
     }
     LaunchedEffect(Unit) {
+        // Someone casting a photo from another app hasn't asked to show us their gallery.
+        if (shareOnly) return@LaunchedEffect
         // Also asks once more anyone who granted photos before videos were supported.
         if (access == MediaAccess.None || missingVideoAccess(context)) permissionLauncher.launch(mediaPermissions())
     }
@@ -102,7 +145,31 @@ private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel())
     val gridState = rememberLazyGridState()
     // Open photo (follows swipes). Saved so the viewer survives the activity being recreated.
     var viewerPhotoId by rememberSaveable { mutableStateOf<Long?>(null) }
-    val castingPhoto = remember(photos, castingPhotoId) { photos.firstOrNull { it.id == castingPhotoId } }
+    val castingPhoto = remember(photos, sharedPhotos, castingPhotoId) {
+        photos.firstOrNull { it.id == castingPhotoId } ?: sharedPhotos.firstOrNull { it.id == castingPhotoId }
+    }
+
+    // Open each share once it's been read. Saved so a recreated activity doesn't reopen it.
+    var openedBatch by rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(sharedBatch) {
+        val batch = sharedBatch
+        val items = batch?.photos
+        when {
+            // Shared items lost with the process; nothing left to show.
+            batch == null -> if ((viewerPhotoId ?: 0) < 0) viewerPhotoId = null
+            items == null -> Unit // still reading
+            batch.key == openedBatch -> Unit
+            else -> {
+                openedBatch = batch.key
+                if (items.isNotEmpty()) {
+                    viewerPhotoId = items.first().id
+                } else {
+                    Toast.makeText(context, "CastPic couldn't open that", Toast.LENGTH_SHORT).show()
+                    if (shareOnly) onFinish()
+                }
+            }
+        }
+    }
 
     /** On-screen bounds of a photo's grid cell, or null if it's scrolled out of view. */
     fun visibleCell(photoId: Long): Rect? {
@@ -122,7 +189,7 @@ private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel())
         val visibleBottom = constraints.maxHeight - WindowInsets.navigationBars.getBottom(density) -
             with(density) { CastBarSpace.toPx() }
 
-        GalleryScreen(
+        if (!shareOnly) GalleryScreen(
             entries = gallery,
             loaded = loaded,
             albums = albums,
@@ -139,18 +206,28 @@ private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel())
             onOpenCasting = { castingPhoto?.let { viewerPhotoId = it.id } },
         )
 
+        if (shareOnly && sharedBatch?.photos == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
+        }
+
         // Leaves composition on close, so each open starts fresh (with its open animation).
         // initialPhotoId only matters on open; later id changes come from the viewer's own swipes.
+        // Shared items have negative ids, so the id says which list to swipe through.
         val openId = viewerPhotoId
-        if (openId != null) {
+        val viewingShared = openId != null && openId < 0
+        val viewerPhotos = if (viewingShared) sharedPhotos else photos
+        // A new share replaces the viewer rather than reusing one positioned in another list.
+        if (openId != null && (!viewingShared || viewerPhotos.any { it.id == openId })) key(if (viewingShared) sharedBatch?.key else null) {
                 PhotoViewer(
-                    photos = photos,
+                    photos = viewerPhotos,
                     initialPhotoId = openId,
                     cast = cast,
                     castingTo = castingTo,
-                    cellBounds = ::visibleCell,
+                    // No grid cell to fly to or from; the viewer fades instead.
+                    cellBounds = if (viewingShared) { _ -> null } else ::visibleCell,
                     onPageSettled = { photo ->
                         viewerPhotoId = photo.id
+                        if (photo.isExternal) return@PhotoViewer
                         // Keep this photo's grid cell on screen behind the viewer so closing can
                         // land on it, moving the grid as little as possible.
                         val entryIndex = gallery.entryIndexOf(photo.id) ?: return@PhotoViewer
@@ -168,7 +245,10 @@ private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel())
                             }
                         }
                     },
-                    onClosed = { viewerPhotoId = null },
+                    onClosed = {
+                        viewerPhotoId = null
+                        if (shareOnly) onFinish()
+                    },
                 )
         }
     }

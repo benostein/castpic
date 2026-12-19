@@ -13,6 +13,7 @@ Cast photos and videos from your Android gallery to a Chromecast. Pinch-zoom and
 - **Zoom the TV follows.** Pinch, double-tap or drag on the phone and the TV shows the same part of the photo, even though the phone is portrait and the TV is landscape. Once you zoom in, the TV switches to the full-resolution photo so detail stays sharp.
 - **Videos.** They stream from the phone as they are and start on the TV straight away. Pause and seek from the phone.
 - **Your whole gallery.** Photos and videos grouped by month, with an album picker and a fast scroller for big libraries. Swipe in the viewer and the TV moves to the next one.
+- **Share from any app.** Share photos or videos to CastPic from Google Photos, Files, WhatsApp and the like, or pick it under "Open with". They open straight in the viewer, and on the TV if you're already casting.
 - **The phone is the remote.** While you're casting, the volume buttons change the TV's volume.
 - **Nothing leaves your Wi-Fi.** The phone serves photos to the TV directly. There are no ads, no account and no analytics.
 - **Works on fussy networks.** If the TV can't fetch from the phone, CastPic sends photos over the Cast connection instead. It's slower, but it works.
