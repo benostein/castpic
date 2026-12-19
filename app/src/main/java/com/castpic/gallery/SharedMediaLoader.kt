@@ -83,8 +83,10 @@ class SharedMediaLoader(context: Context) {
             }
         } else {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                ?: error("No content")
+            // decodeStream returns null when only reading bounds, so check the stream, not that.
+            val stream = resolver.openInputStream(uri) ?: error("No content")
+            stream.use { BitmapFactory.decodeStream(it, null, bounds) }
+            if (bounds.outWidth <= 0) error("Not a decodable image")
             val (w, h) = displaySize(bounds.outWidth.coerceAtLeast(0), bounds.outHeight.coerceAtLeast(0), exifRotation(uri))
             Photo(id, uri, now, ALBUM, w, h)
         }
