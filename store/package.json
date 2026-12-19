@@ -1,0 +1,12 @@
+{
+  "name": "castpic-store-images",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "preview": "node render.mjs --serve",
+    "render": "node render.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.57.0"
+  }
+}

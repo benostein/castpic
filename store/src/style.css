@@ -1,0 +1,148 @@
+@font-face {
+  font-family: "Google Sans";
+  src: url("../../receiver/fonts/GoogleSans.ttf") format("truetype");
+  font-weight: 400 700;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font-family: "Google Sans", sans-serif; -webkit-font-smoothing: antialiased; }
+
+/* ---- Canvas and headline ------------------------------------------------- */
+
+.canvas { position: relative; overflow: hidden; }
+.abs { position: absolute; }
+
+.copy { position: absolute; left: 0; right: 0; top: 60px; padding: 0 30px; text-align: center; z-index: 10; }
+.copy h1 {
+  margin: 0;
+  font-size: 50px;
+  line-height: 1.04;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.copy h1 em { font-style: normal; color: var(--em); }
+.copy p { margin: 16px auto 0; max-width: 420px; font-size: 18px; line-height: 1.4; text-wrap: pretty; }
+
+.feature .copy { top: 0; bottom: 0; right: auto; width: 500px; padding: 0 0 0 60px; text-align: left; display: flex; flex-direction: column; justify-content: center; }
+.feature .copy h1 { font-size: 48px; }
+.brand { display: flex; align-items: center; gap: 14px; margin-bottom: 30px; font-size: 28px; font-weight: 600; letter-spacing: -0.01em; }
+.brand img { width: 52px; height: 52px; border-radius: 22.2%; } /* same corner as receiver/logo.svg (24 of 108) */
+
+.chip {
+  display: flex; align-items: center; gap: 8px;
+  padding: 11px 16px 11px 13px;
+  background: #fff; color: #1A0A10;
+  border-radius: 999px;
+  font-size: 15px; font-weight: 500; white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(26, 10, 16, 0.12), 0 10px 28px -6px rgba(26, 10, 16, 0.28);
+}
+
+/* ---- Devices --------------------------------------------------------------- */
+
+.phone {
+  position: relative;
+  background: #0E0E10;
+  box-shadow: inset 0 0 0 1.5px #2C2C30, 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.phone .glass { position: relative; width: 100%; height: 100%; overflow: hidden; background: #000; }
+.phone .glass::after { /* punch-hole camera */
+  content: ""; position: absolute; top: 2.1%; left: 50%; width: 3.6%; aspect-ratio: 1; transform: translateX(-50%);
+  border-radius: 50%; background: #050505; box-shadow: inset 0 0 0 1px #1c1c1f;
+}
+.phone.landscape .glass::after { top: 50%; left: 2.1%; width: auto; height: 3.6%; transform: translateY(-50%); }
+.dp { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; }
+.shadow-lg { box-shadow: inset 0 0 0 1.5px #2C2C30, 0 2px 4px rgba(0, 0, 0, 0.2), 0 30px 60px -12px rgba(20, 4, 10, 0.55); }
+
+.tv { position: relative; }
+.tv-glow { position: absolute; inset: 8% -14% -38%; background-size: cover; background-position: center; filter: blur(64px) saturate(1.5); opacity: 0.6; }
+.tv-panel { position: relative; background: #0B0B0C; box-shadow: inset 0 0 0 1px #2a2a2e, 0 24px 50px -16px rgba(0, 0, 0, 0.55); }
+.tv-screen { position: relative; overflow: hidden; background: #000; }
+.tv-feet { display: flex; justify-content: space-between; padding: 0 16%; }
+.tv-feet i { width: 7%; height: 12px; background: linear-gradient(#2a2a2e, #141416); clip-path: polygon(30% 0, 70% 0, 100% 100%, 0 100%); }
+
+/* ---- Receiver ---------------------------------------------------------------- */
+
+.rx { position: absolute; inset: 0; background: #000; overflow: hidden; }
+.rx-splash { display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; }
+.rx-splash .t { margin-top: 20px; font-size: 40px; font-weight: 600; }
+.rx-splash .h { margin-top: 8px; font-size: 20px; color: #A8A8A8; }
+
+/* ---- App screens (dp) ------------------------------------------------------- */
+
+.screen { position: absolute; inset: 0; background: #000; color: #fff; overflow: hidden; }
+
+.status { position: relative; height: 40px; padding: 12px 26px 0 28px; display: flex; justify-content: space-between; font-size: 15px; font-weight: 500; }
+.status.overlay { position: absolute; left: 0; right: 0; top: 0; z-index: 3; }
+.status-icons { display: flex; gap: 6px; align-items: center; }
+.battery { display: inline-block; width: 11px; height: 17px; border-radius: 2.5px; border: 1.6px solid #fff; position: relative; margin-left: 2px; }
+.battery b { position: absolute; left: 1px; right: 1px; bottom: 1px; height: 70%; background: #fff; border-radius: 1px; }
+.nav-pill { position: absolute; z-index: 9; bottom: 9px; left: 50%; width: 108px; height: 4px; margin-left: -54px; border-radius: 2px; background: rgba(255, 255, 255, 0.85); }
+
+/* Gallery */
+.gallery-scroll { position: absolute; left: 0; right: 0; top: 104px; }
+.topbar { position: absolute; left: 0; right: 0; top: 0; height: 104px; z-index: 2; background: linear-gradient(#000 0%, rgba(0, 0, 0, 0.85) 70%, transparent); }
+.album { position: absolute; left: 16px; top: 52px; display: flex; align-items: center; gap: 2px; font-size: 22px; font-weight: 600; }
+.month { padding: 20px 16px 10px; font-size: 16px; font-weight: 600; }
+.grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+.cell { position: relative; aspect-ratio: 1; background: #1A1A1A; }
+.cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vbadge { position: absolute; right: 4px; bottom: 4px; display: flex; align-items: center; padding: 1px 5px 1px 2px; border-radius: 6px; background: rgba(0, 0, 0, 0.5); font-size: 11px; font-weight: 500; }
+.ontv-ring { position: absolute; inset: 0; border: 3px solid #ED1849; }
+.ontv-dot { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%; background: #ED1849; display: grid; place-items: center; }
+.scroller { position: absolute; right: 4px; top: 130px; width: 4px; height: 44px; border-radius: 2px; background: rgba(255, 255, 255, 0.5); z-index: 2; }
+
+.castbar { position: absolute; left: 16px; right: 16px; bottom: 40px; height: 64px; z-index: 4; display: flex; align-items: center; padding: 0 4px 0 10px; border-radius: 22px; background: #1F1F1F; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.5); }
+.castbar-thumb { width: 44px; height: 44px; display: grid; place-items: center; }
+.castbar-thumb img { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; }
+.castbar-text { flex: 1; padding: 0 12px; min-width: 0; }
+.castbar-text .t { font-size: 14px; font-weight: 500; }
+.castbar-text .s { font-size: 12px; color: #A8A8A8; margin-top: 2px; }
+.castbar-btn { width: 48px; height: 48px; display: grid; place-items: center; }
+.castfab { position: absolute; right: 16px; bottom: 40px; width: 56px; height: 56px; z-index: 4; border-radius: 18px; background: #ED1849; display: grid; place-items: center; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.5); }
+
+/* Viewer and video */
+.chip-btn { position: absolute; top: 48px; z-index: 3; width: 40px; height: 40px; border-radius: 50%; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; }
+.chip-btn.left { left: 12px; }
+.chip-btn.right { right: 12px; }
+.pinch .touch { position: absolute; width: 0; height: 0; z-index: 4; }
+.pinch .touch i { position: absolute; left: -32px; top: -32px; width: 64px; height: 64px; border-radius: 50%; background: rgba(255, 255, 255, 0.38); border: 2.5px solid #fff; box-shadow: 0 0 0 8px rgba(255, 255, 255, 0.16), 0 6px 18px rgba(0, 0, 0, 0.35); }
+.pinch .touch-arrow { position: absolute; left: -20px; top: -20px; width: 40px; height: 40px; transform-origin: 20px 20px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.5)); }
+.vplay { position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; border-radius: 50%; background: rgba(0, 0, 0, 0.4); display: grid; place-items: center; }
+.vcontrols { position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 16px 42px; display: flex; align-items: center; gap: 12px; font-size: 12px; font-weight: 500; background: linear-gradient(transparent, rgba(0, 0, 0, 0.6)); }
+.slider { --p: 0.5; position: relative; flex: 1; height: 20px; }
+.slider i { position: absolute; left: 0; right: 0; top: 8px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.3); }
+.slider i::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p) * 100%); background: #ED1849; border-radius: 2px; }
+.slider b { position: absolute; top: 0; left: calc(var(--p) * 100% - 10px); width: 20px; height: 20px; border-radius: 50%; background: #ED1849; }
+.slider.thick i { height: 16px; top: 2px; border-radius: 8px; background: rgba(255, 255, 255, 0.2); }
+.slider.thick i::before { border-radius: 8px; }
+.slider.thick b { width: 4px; height: 44px; top: -12px; border-radius: 2px; left: calc(var(--p) * 100% + 4px); }
+
+/* Bottom sheets */
+.scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 5; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; padding: 0 24px 56px; border-radius: 28px 28px 0 0; background: #1F1F1F; }
+.handle { width: 32px; height: 4px; margin: 22px auto 22px; border-radius: 2px; background: rgba(255, 255, 255, 0.4); }
+.sheet-title { font-size: 22px; font-weight: 600; margin-bottom: 12px; }
+.sheet .row { display: flex; align-items: center; }
+.sheet .row.device { padding: 14px 8px; }
+.sheet .row.vol { margin-top: 24px; }
+.sheet .row.vol .slider { margin-left: 16px; }
+.sheet-text { padding-left: 20px; min-width: 0; }
+.sheet .row:first-of-type .sheet-text { padding-left: 16px; }
+.sheet .row.device .sheet-text { padding-left: 20px; }
+.sheet-text .t { font-size: 16px; font-weight: 500; }
+.sheet-text .t.semi { font-weight: 600; }
+.sheet-text .s { font-size: 12px; color: #A8A8A8; margin-top: 2px; }
+.stop { margin-top: 24px; height: 52px; border-radius: 16px; background: #ED1849; display: grid; place-items: center; font-size: 14px; font-weight: 500; }
+
+/* ---- Overview page ---------------------------------------------------------- */
+
+body.overview { background: #E9E6E4; padding: 40px; font-family: "Google Sans", sans-serif; color: #333; }
+.overview h2 { margin: 0 0 6px; font-size: 18px; font-weight: 600; }
+.overview .hint { margin: 0 0 24px; font-size: 14px; color: #777; }
+.overview .strip { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 40px; }
+.overview figure { margin: 0; }
+.overview figcaption { margin-top: 8px; font-size: 13px; color: #777; }
+.overview figcaption a { color: inherit; }
+.overview .frame { overflow: hidden; border-radius: 14px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 8px 24px rgba(0, 0, 0, 0.08); }

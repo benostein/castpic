@@ -35,4 +35,6 @@ Flow when casting:
 
 `Protocol` builds JSON by hand (no `org.json`) so it can be unit tested on the JVM. Keep it that way. Unit tests cover the pure-Kotlin pieces: `Protocol`, `ViewportMapper`, `HttpRange` and `formatDuration`.
 
+`store/` builds the Play Store screenshots and feature graphic from HTML mocks of the app (`npm run preview` / `npm run render` inside it; see `store/README.md`). When a visible part of the app UI changes, update the matching mock in `store/src/app-ui.js`.
+
 UI lives in `ui/` (gallery grid, viewer using telephoto zoomable + Coil 3, video page, cast bar); `gallery/` wraps MediaStore queries (images and videos, both as `Photo` with `isVideo`) and thumbnails.
