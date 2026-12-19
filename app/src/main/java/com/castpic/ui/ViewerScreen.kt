@@ -135,6 +135,8 @@ fun PhotoViewer(
         val scope = rememberCoroutineScope()
         val startIndex = remember { photos.indexOfFirst { it.id == initialPhotoId }.coerceAtLeast(0) }
         val pagerState = rememberPagerState(initialPage = startIndex) { photosNow.size }
+        // Like Google Photos, a zoomed-in photo doesn't swipe to the next one; zoom out first.
+        var zoomedId by remember { mutableStateOf<Long?>(null) }
 
         val progress = remember { Animatable(0f) } // 0 = in the grid cell, 1 = full screen
         var phase by remember { mutableStateOf(Phase.Opening) }
@@ -228,7 +230,8 @@ fun PhotoViewer(
             state = pagerState,
             key = { photosNow.getOrNull(it)?.id ?: it },
             beyondViewportPageCount = 1,
-            userScrollEnabled = phase == Phase.Open,
+            userScrollEnabled = phase == Phase.Open &&
+                (zoomedId == null || zoomedId != photosNow.getOrNull(pagerState.settledPage)?.id),
             modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (phase == Phase.Open) 1f else 0f },
         ) { page ->
             val photo = photosNow.getOrNull(page) ?: return@HorizontalPager
@@ -276,6 +279,11 @@ fun PhotoViewer(
             val zoomState = rememberZoomableImageState(rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 10f)))
             var size by remember { mutableStateOf(IntSize.Zero) }
             if (isActive) {
+                LaunchedEffect(photo.id, zoomState) {
+                    snapshotFlow { (zoomState.zoomableState.zoomFraction ?: 0f) > 0.01f }.collect { zoomed ->
+                        if (zoomed) zoomedId = photo.id else if (zoomedId == photo.id) zoomedId = null
+                    }
+                }
                 if (castingTo != null) {
                     LaunchedEffect(photo.id, zoomState) {
                         snapshotFlow { zoomState.zoomableState.transformedContentBounds to size }
