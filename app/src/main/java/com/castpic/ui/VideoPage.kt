@@ -71,7 +71,7 @@ import com.castpic.cast.CastController
 import com.castpic.cast.RemoteVideo
 import com.castpic.gallery.Photo
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -311,12 +311,14 @@ private fun VideoControls(
     val framePx = with(density) { previewSize(aspectRatio).let { it.width.roundToPx() to it.height.roundToPx() } }
     LaunchedEffect(frames, duration) {
         if (duration <= 0) return@LaunchedEffect
-        // Latest position wins: a newer one cancels the request still waiting for the retriever.
+        // One decode at a time, then on to the newest position, skipping any in between.
+        // Not collectLatest: a drag moves faster than a decode, so it would discard every frame.
         snapshotFlow { scrub }
             .filterNotNull()
             .map { previewBucketMs((it * duration).toLong(), duration) }
             .distinctUntilChanged()
-            .collectLatest { ms -> frames.frameAt(ms, framePx.first, framePx.second)?.let { frame = it } }
+            .conflate()
+            .collect { ms -> frames.frameAt(ms, framePx.first, framePx.second)?.let { frame = it } }
     }
     val previewAlpha by animateFloatAsState(if (scrub != null) 1f else 0f, tween(if (scrub != null) 90 else 160), label = "scrubPreview")
 
