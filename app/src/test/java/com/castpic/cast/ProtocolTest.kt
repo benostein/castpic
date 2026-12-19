@@ -35,6 +35,21 @@ class ProtocolTest {
     }
 
     @Test
+    fun video() {
+        assertEquals(
+            """{"type":"video","id":4,"url":"http://h/v/t/4","poster":"p","dir":-1}""",
+            Protocol.video(4, "http://h/v/t/4", "p", dir = -1),
+        )
+    }
+
+    @Test
+    fun `playback controls`() {
+        assertEquals("""{"type":"play","id":4}""", Protocol.play(4))
+        assertEquals("""{"type":"pause","id":4}""", Protocol.pause(4))
+        assertEquals("""{"type":"seek","id":4,"t":61500}""", Protocol.seek(4, 61_500))
+    }
+
+    @Test
     fun `strings are escaped`() {
         assertEquals("\"a\\\"b\\\\c\\n\\u0001\"", Protocol.str("a\"b\\c\n\u0001"))
     }

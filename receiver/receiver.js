@@ -1,17 +1,22 @@
-// CastPic receiver: shows a photo and mirrors the phone's zoom/pan.
+// CastPic receiver: shows a photo and mirrors the phone's zoom/pan, or plays a video.
 //
 // Messages on NS (JSON):
 //   {type:"load",  id, url, hiUrl, preload:[url...], dir}  show photo, reset to fit
 //   {type:"chunk", id, i, n, dir, data:<base64>}           same, image sent in pieces over Cast
 //   {type:"view",  id, scale, cx, cy}                      scale relative to fit; centre in image fractions
+//   {type:"video", id, url, poster, dir}                   play a video (poster shown while it buffers)
+//   {type:"play" | "pause", id} / {type:"seek", id, t}     control the video; t in ms
 // url is sized for a 1080p screen; hiUrl is full resolution, fetched only once zoomed in.
-// dir: 1 = swiped to next photo, -1 = previous, 0 = jumped. Drives the transition direction.
+// dir: 1 = swiped to next item, -1 = previous, 0 = jumped. Drives the transition direction.
 // Replies: {type:"loaded", id} / {type:"error", id}
+//          {type:"status", id, t, d, playing}  video position/duration in ms, on changes and every second
 //
 // Open index.html?debug in desktop Chrome to test without a Chromecast:
 //   castpic.handle({type:"load", id:1, url:"https://picsum.photos/1920/1280", hiUrl:"https://picsum.photos/3840/2560"})
 //   castpic.handle({type:"view", id:1, scale:3, cx:0.2, cy:0.3})
 //   castpic.handle({type:"load", id:2, url:"https://picsum.photos/1280/1920", dir:1})
+//   castpic.handle({type:"video", id:3, url:"https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/1080/Big_Buck_Bunny_1080_10s_1MB.mp4", dir:1})
+//   castpic.handle({type:"seek", id:3, t:5000})
 (() => {
   'use strict';
 
@@ -21,6 +26,7 @@
   const HI_RES_SCALE = 1.6;      // fetch the full-resolution image beyond this zoom
   const SHOW_PROGRESS_MS = 400;  // only show the loading line if a photo takes longer than this
   const TRANSITION_MS = 650;
+  const STATUS_MS = 1000;        // how often a playing video reports its position
 
   const layers = ['a', 'b'].map((id) => ({ el: document.getElementById(id), img: null, blobUrl: null, freeTimer: 0 }));
   const splash = document.getElementById('splash');
@@ -36,6 +42,8 @@
   let preloads = [];
   let chunks = null;
   let progressTimer = 0;
+  let video = null;     // the playing <video>, if the item on screen is one
+  let lastStatus = 0;
   let reply = (msg) => DEBUG && console.log('reply', msg);
 
   function resetView(v) {
@@ -51,6 +59,19 @@
         break;
       case 'chunk':
         onChunk(msg);
+        break;
+      case 'video':
+        chunks = null;
+        loadVideo(msg.id, msg.url, { poster: msg.poster, dir: msg.dir || 0 });
+        break;
+      case 'play':
+        if (video && msg.id === shownId) video.play().catch(() => sendStatus(video, msg.id));
+        break;
+      case 'pause':
+        if (video && msg.id === shownId) video.pause();
+        break;
+      case 'seek':
+        if (video && msg.id === shownId) video.currentTime = msg.t / 1000;
         break;
       case 'view':
         if (msg.id === pendingId) {
@@ -112,6 +133,66 @@
     });
   }
 
+  // Videos go on screen once their first frame is ready. They aren't zoomable: the phone
+  // doesn't send views for them, and they're fitted by CSS rather than transformed.
+  function loadVideo(id, src, { poster = null, dir = 0 } = {}) {
+    pendingId = id;
+    resetView(target);
+    startProgress(false);
+    const v = document.createElement('video');
+    v.preload = 'auto';
+    v.playsInline = true;
+    if (poster) v.poster = poster;
+    const ready = () => {
+      v.removeEventListener('error', failed);
+      if (pendingId !== id) { releaseMedia(v); return; }
+      stopProgress();
+      swapTo(v, dir, null);
+      shownId = id;
+      hiUrl = null;
+      video = v;
+      watch(v, id);
+      reply({ type: 'loaded', id });
+      v.play().catch((err) => { console.warn('Autoplay refused', err); sendStatus(v, id); });
+    };
+    const failed = () => {
+      v.removeEventListener('loadeddata', ready);
+      releaseMedia(v);
+      if (pendingId !== id) return;
+      console.warn('Failed to load video', src, v.error);
+      stopProgress();
+      reply({ type: 'error', id });
+    };
+    v.addEventListener('loadeddata', ready, { once: true });
+    v.addEventListener('error', failed, { once: true });
+    v.src = src;
+  }
+
+  // Report position to the phone on every change, and once a second while playing.
+  function watch(v, id) {
+    const now = () => sendStatus(v, id);
+    ['play', 'pause', 'seeked', 'durationchange', 'ended'].forEach((e) => v.addEventListener(e, now));
+    v.addEventListener('timeupdate', () => { if (performance.now() - lastStatus >= STATUS_MS) now(); });
+    // Errors after the first frame (e.g. a network drop mid-play).
+    v.addEventListener('error', () => { if (video === v) reply({ type: 'error', id }); });
+  }
+
+  function sendStatus(v, id) {
+    if (video !== v) return;
+    lastStatus = performance.now();
+    const d = Number.isFinite(v.duration) ? Math.round(v.duration * 1000) : 0;
+    reply({ type: 'status', id, t: Math.round(v.currentTime * 1000), d, playing: !v.paused && !v.ended });
+  }
+
+  // Stops a video and lets go of its decoder (the Chromecast only has so many).
+  function releaseMedia(el) {
+    if (!el || el.tagName !== 'VIDEO') return;
+    el.pause();
+    el.removeAttribute('src');
+    el.removeAttribute('poster');
+    el.load();
+  }
+
   // Swiping to the next photo slides it in from the right (like the phone), previous
   // from the left. Jumps (dir 0) settle in with a gentle zoom instead.
   function enterFrom(dir) {
@@ -128,6 +209,7 @@
 
   function setLayerImage(layer, img, blobUrl) {
     clearTimeout(layer.freeTimer);
+    if (layer.img !== img) releaseMedia(layer.img);
     if (layer.blobUrl && layer.blobUrl !== blobUrl) URL.revokeObjectURL(layer.blobUrl);
     layer.el.replaceChildren(img);
     layer.img = img;
@@ -139,6 +221,9 @@
     const outgoing = layers[front];
     front = 1 - front;
     setLayerImage(incoming, img, blobUrl);
+    if (img !== video) video = null;
+    // An outgoing video falls silent at once rather than playing through the fade.
+    if (outgoing.img && outgoing.img.tagName === 'VIDEO') outgoing.img.pause();
 
     // Snap straight to the target view for the new photo instead of easing from the old one.
     Object.assign(cur, target);
@@ -159,6 +244,7 @@
     outgoing.el.style.zIndex = '1';
     // Free the old image once it's off screen (cancelled if the layer is reused first).
     outgoing.freeTimer = setTimeout(() => {
+      releaseMedia(outgoing.img);
       outgoing.el.replaceChildren();
       outgoing.img = null;
       if (outgoing.blobUrl) URL.revokeObjectURL(outgoing.blobUrl);
@@ -233,6 +319,7 @@
   // Place the image so the phone's visible centre is at the screen centre,
   // at the same zoom relative to "fit", without showing empty space past the edges.
   function layout(img, v) {
+    if (img.tagName !== 'IMG') return; // videos are fitted by CSS
     const W = window.innerWidth, H = window.innerHeight;
     const iw = img.naturalWidth, ih = img.naturalHeight;
     if (!iw || !ih) return;

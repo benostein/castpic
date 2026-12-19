@@ -180,7 +180,11 @@ fun CastBar(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                if (photo != null) "Showing on TV" else "Open a photo to display it",
+                                when {
+                                    photo == null -> "Open a photo or video to display it"
+                                    photo.isVideo -> "Playing on TV"
+                                    else -> "Showing on TV"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

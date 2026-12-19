@@ -94,7 +94,7 @@ fun GalleryScreen(
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         when {
             access == MediaAccess.None -> EmptyState(
-                text = "CastPic needs access to your photos to show them here and on your TV.",
+                text = "CastPic needs access to your photos and videos to show them here and on your TV.",
                 action = "Allow access",
                 onAction = onRequestAccess,
             )
@@ -116,7 +116,7 @@ fun GalleryScreen(
                     if (access == MediaAccess.Partial) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "partial") {
                             TextButton(onClick = onRequestAccess, modifier = Modifier.padding(horizontal = 4.dp)) {
-                                Text("Showing photos you picked. Change selection")
+                                Text("Showing items you picked. Change selection")
                             }
                         }
                     }
@@ -252,6 +252,7 @@ private fun PhotoCell(
             modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f },
         )
         if (!hidden) {
+            if (photo.isVideo) VideoBadge(photo.durationMs, Modifier.align(Alignment.BottomEnd))
             if (onTv) {
                 Box(Modifier.fillMaxSize().border(3.dp, Accent))
                 Box(
@@ -266,6 +267,20 @@ private fun PhotoCell(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VideoBadge(durationMs: Long, modifier: Modifier) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .padding(4.dp)
+            .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+            .padding(start = 2.dp, end = 5.dp, top = 1.dp, bottom = 1.dp),
+    ) {
+        Icon(painterResource(R.drawable.ic_play), contentDescription = "Video", tint = Color.White, modifier = Modifier.size(14.dp))
+        Text(formatDuration(durationMs), style = MaterialTheme.typography.labelSmall, color = Color.White)
     }
 }
 

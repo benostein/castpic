@@ -19,6 +19,19 @@ object Protocol {
         """{"type":"load","id":$id,"url":${str(url)},"hiUrl":${str(hiUrl)},""" +
             """"preload":[${preload.joinToString(",") { str(it) }}],"dir":$dir}"""
 
+    /**
+     * Play a video on the TV. It starts playing as soon as it can.
+     * @param poster still frame shown while the video buffers.
+     */
+    fun video(id: Long, url: String, poster: String, dir: Int = 0): String =
+        """{"type":"video","id":$id,"url":${str(url)},"poster":${str(poster)},"dir":$dir}"""
+
+    fun play(id: Long): String = """{"type":"play","id":$id}"""
+
+    fun pause(id: Long): String = """{"type":"pause","id":$id}"""
+
+    fun seek(id: Long, positionMs: Long): String = """{"type":"seek","id":$id,"t":$positionMs}"""
+
     fun view(id: Long, v: Viewport): String =
         """{"type":"view","id":$id,"scale":${v.scale},"cx":${v.cx},"cy":${v.cy}}"""
 

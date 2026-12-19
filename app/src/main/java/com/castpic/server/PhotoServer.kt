@@ -4,6 +4,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -12,6 +13,7 @@ import android.net.NetworkRequest
 import android.provider.MediaStore
 import android.util.Log
 import android.util.LruCache
+import com.castpic.gallery.Photo
 import fi.iki.elonen.NanoHTTPD
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -23,12 +25,14 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Serves gallery photos to the Chromecast over the LAN as resized JPEGs.
+ * Serves gallery photos and videos to the Chromecast over the LAN.
  *
- * - Only photos the app has just cast (and their neighbours) can be fetched, behind a
+ * - Only items the app has just cast (and their neighbours) can be fetched, behind a
  *   per-session random token, on the LAN interface only.
- * - Each photo comes in two sizes: [PhotoSize.Standard] for a fast first frame on a 1080p TV,
- *   and [PhotoSize.High] which the TV fetches only once you zoom in far enough to need it.
+ * - Each photo comes as a resized JPEG in two sizes: [PhotoSize.Standard] for a fast first
+ *   frame on a 1080p TV, and [PhotoSize.High] which the TV fetches only once you zoom in far
+ *   enough to need it. For a video, the JPEG is a still frame (the poster).
+ * - Videos are streamed as-is with HTTP Range support, so the TV can seek.
  */
 class PhotoServer(context: Context) {
 
@@ -46,8 +50,8 @@ class PhotoServer(context: Context) {
     private var httpd: Httpd? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
-    /** Recently cast ids, newest last. Only these can be fetched. */
-    private val allowed = LinkedHashSet<Long>()
+    /** Recently cast ids, newest last, mapped to whether each is a video. Only these can be fetched. */
+    private val allowed = LinkedHashMap<Long, Boolean>()
     /** Ids the TV has actually requested, so we can tell "blocked" apart from "failed". */
     private val requested = ConcurrentHashMap.newKeySet<Long>()
     /** Encodes in progress, so concurrent requests for one photo share the work. */
@@ -77,11 +81,13 @@ class PhotoServer(context: Context) {
         requested.clear()
     }
 
-    /** Lets the TV fetch these photos (the one being shown plus neighbours to preload). */
-    fun allow(ids: Collection<Long>) = synchronized(allowed) {
-        ids.forEach { allowed.remove(it); allowed.add(it) }
-        while (allowed.size > MAX_ALLOWED) allowed.remove(allowed.first())
+    /** Lets the TV fetch these items (the one being shown plus neighbours to preload). */
+    fun allow(items: Collection<Photo>) = synchronized(allowed) {
+        items.forEach { allowed.remove(it.id); allowed[it.id] = it.isVideo }
+        while (allowed.size > MAX_ALLOWED) allowed.remove(allowed.keys.first())
     }
+
+    private fun isVideo(id: Long): Boolean? = synchronized(allowed) { allowed[id] }
 
     fun wasRequested(photoId: Long) = photoId in requested
 
@@ -92,7 +98,17 @@ class PhotoServer(context: Context) {
         return "http://$ip:$port/p/$token/${size.path}/$photoId.jpg"
     }
 
-    /** Decodes a gallery photo (EXIF rotation applied) and re-encodes it as a JPEG. */
+    /** Streaming URL for a video, or null if the server isn't running or there's no LAN. */
+    fun videoUrlFor(videoId: Long): String? {
+        val port = httpd?.listeningPort?.takeIf { it > 0 } ?: return null
+        val ip = lanIp ?: return null
+        return "http://$ip:$port/v/$token/$videoId"
+    }
+
+    /**
+     * Decodes a gallery photo (EXIF rotation applied), or a still frame of a video, and
+     * re-encodes it as a JPEG. The id must have been [allow]ed.
+     */
     fun encode(photoId: Long, size: PhotoSize): ByteArray {
         val key = "$photoId/${size.name}"
         cache.get(key)?.let { return it }
@@ -113,9 +129,18 @@ class PhotoServer(context: Context) {
     }
 
     private fun decodeAndCompress(photoId: Long, size: PhotoSize): ByteArray {
+        val bitmap = if (isVideo(photoId) == true) videoFrame(photoId, size) else decodePhoto(photoId, size)
+        return ByteArrayOutputStream().use { out ->
+            bitmap.compress(Bitmap.CompressFormat.JPEG, size.quality, out)
+            bitmap.recycle()
+            out.toByteArray()
+        }
+    }
+
+    private fun decodePhoto(photoId: Long, size: PhotoSize): Bitmap {
         val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, photoId)
         val source = ImageDecoder.createSource(context.contentResolver, uri)
-        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val w = info.size.width
             val h = info.size.height
             val scale = min(1f, size.maxEdge / max(w, h).toFloat())
@@ -127,12 +152,21 @@ class PhotoServer(context: Context) {
             }
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
-        return ByteArrayOutputStream().use { out ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, size.quality, out)
-            bitmap.recycle()
-            out.toByteArray()
+    }
+
+    /** A representative frame (the one the system picks for thumbnails), rotation applied. */
+    private fun videoFrame(videoId: Long, size: PhotoSize): Bitmap {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, videoUri(videoId))
+            return retriever.getScaledFrameAtTime(-1, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, size.maxEdge, size.maxEdge)
+                ?: error("No frame in video $videoId")
+        } finally {
+            retriever.release()
         }
     }
+
+    private fun videoUri(videoId: Long) = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, videoId)
 
     private fun startHttpd() {
         val ip = lanIp
@@ -168,15 +202,23 @@ class PhotoServer(context: Context) {
 
     private inner class Httpd(hostname: String?) : NanoHTTPD(hostname, 0) {
         private val path = Regex("^/p/([0-9a-f]+)/([shc])/(\\d+)\\.jpg$")
+        private val videoPath = Regex("^/v/([0-9a-f]+)/(\\d+)$")
 
         override fun serve(session: IHTTPSession): Response {
             if (session.method == Method.OPTIONS) {
                 return newFixedLengthResponse(Response.Status.NO_CONTENT, MIME_PLAINTEXT, "").withPna()
             }
+            videoPath.matchEntire(session.uri)?.let { match ->
+                if (match.groupValues[1] != token) return forbidden()
+                val id = match.groupValues[2].toLong()
+                if (isVideo(id) != true) return forbidden()
+                requested += id
+                return serveVideo(id, session.headers["range"])
+            }
             val match = path.matchEntire(session.uri)
             if (match == null || match.groupValues[1] != token) return forbidden()
             val id = match.groupValues[3].toLong()
-            if (synchronized(allowed) { id !in allowed }) return forbidden()
+            if (isVideo(id) == null) return forbidden()
             val size = PhotoSize.entries.first { it.path == match.groupValues[2] }
             requested += id
             return try {
@@ -186,14 +228,53 @@ class PhotoServer(context: Context) {
                     .apply { addHeader("Cache-Control", "private, max-age=3600") }
             } catch (e: Throwable) {
                 Log.w(TAG, "Failed to serve photo $id", e)
-                newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
+                notFound()
             }
         }
+
+        /** Streams the original file. The TV asks for byte ranges as it plays and seeks. */
+        private fun serveVideo(id: Long, rangeHeader: String?): Response {
+            val uri = videoUri(id)
+            val afd = try {
+                context.contentResolver.openAssetFileDescriptor(uri, "r")
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't open video $id", e)
+                null
+            } ?: return notFound()
+            val length = afd.length.takeIf { it >= 0 } ?: afd.parcelFileDescriptor.statSize
+            val mime = context.contentResolver.getType(uri) ?: "video/mp4"
+            val range = HttpRange.parse(rangeHeader, length)
+            val stream = afd.createInputStream() // closes afd when NanoHTTPD closes the response
+            return try {
+                var toSkip = range?.first ?: 0L
+                while (toSkip > 0) {
+                    val skipped = stream.skip(toSkip)
+                    if (skipped <= 0) error("Couldn't seek video $id")
+                    toSkip -= skipped
+                }
+                val response = if (range == null) {
+                    newFixedLengthResponse(Response.Status.OK, mime, stream, length)
+                } else {
+                    newFixedLengthResponse(Response.Status.PARTIAL_CONTENT, mime, stream, range.last - range.first + 1)
+                        .apply { addHeader("Content-Range", "bytes ${range.first}-${range.last}/$length") }
+                }
+                response.withPna().apply {
+                    addHeader("Accept-Ranges", "bytes")
+                    addHeader("Cache-Control", "private, max-age=3600")
+                }
+            } catch (e: Throwable) {
+                Log.w(TAG, "Failed to serve video $id", e)
+                runCatching { stream.close() }
+                notFound()
+            }
+        }
+
+        private fun notFound() = newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not found")
 
         private fun forbidden() = newFixedLengthResponse(Response.Status.FORBIDDEN, MIME_PLAINTEXT, "Forbidden")
 
         // Chrome's Private Network Access check: HTTPS receiver page -> LAN address.
-        // <img> loads aren't CORS requests, so no Allow-Origin is needed.
+        // <img> and <video> loads aren't CORS requests, so no Allow-Origin is needed.
         private fun Response.withPna() = apply { addHeader("Access-Control-Allow-Private-Network", "true") }
     }
 

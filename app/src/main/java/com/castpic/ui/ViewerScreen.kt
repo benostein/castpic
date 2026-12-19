@@ -73,7 +73,7 @@ private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 private val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 /** How much the photo shrinks while being dragged down, like Google Photos. */
-private fun dragScale(offsetFraction: Float) = 1f - 0.3f * min(1f, abs(offsetFraction) * 1.6f)
+internal fun dragScale(offsetFraction: Float) = 1f - 0.3f * min(1f, abs(offsetFraction) * 1.6f)
 
 private fun backdropAlpha(dragFraction: Float) = 1f - min(1f, abs(dragFraction) * 2.5f)
 
@@ -91,7 +91,7 @@ private fun flightRequest(context: Context, photo: Photo, container: Size) =
         .build()
 
 /**
- * Full-screen photo pager drawn over the gallery. Opens by growing the tapped thumbnail
+ * Full-screen photo and video pager drawn over the gallery. Opens by growing the tapped thumbnail
  * out of its grid cell, and closes (back, or swipe down) by shrinking back into the cell.
  *
  * @param initialPhotoId photo to open on. Later changes are ignored; the pager owns the position.
@@ -163,7 +163,7 @@ fun PhotoViewer(
 
         BackHandler { close() }
 
-        // Show the settled photo on the TV (preloading neighbours) and warm its flight image.
+        // Show the settled item on the TV (preloading neighbours) and warm its flight image.
         LaunchedEffect(pagerState) {
             var previous: Int? = null
             snapshotFlow { pagerState.settledPage }.collect { page ->
@@ -172,8 +172,8 @@ fun PhotoViewer(
                 onPageSettled(photo)
                 SingletonImageLoader.get(context).enqueue(flightRequest(context, photo, containerNow))
                 if (castingNow != null) {
-                    val neighbours = listOfNotNull(list.getOrNull(page + 1), list.getOrNull(page - 1)).map { it.id }
-                    cast.show(photo.id, neighbours, previous?.let { (page - it).sign } ?: 0)
+                    val neighbours = listOfNotNull(list.getOrNull(page + 1), list.getOrNull(page - 1))
+                    cast.show(photo, neighbours, previous?.let { (page - it).sign } ?: 0)
                 }
                 previous = page
             }
@@ -184,7 +184,7 @@ fun PhotoViewer(
             val page = pagerState.settledPage
             val list = photosNow
             list.getOrNull(page)?.let { photo ->
-                cast.show(photo.id, listOfNotNull(list.getOrNull(page + 1), list.getOrNull(page - 1)).map { it.id })
+                cast.show(photo, listOfNotNull(list.getOrNull(page + 1), list.getOrNull(page - 1)))
             }
         }
 
@@ -217,13 +217,11 @@ fun PhotoViewer(
                     .memoryCachePolicy(CachePolicy.READ_ONLY)
                     .build()
             }
-            val zoomState = rememberZoomableImageState(rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 10f)))
             val flick = rememberFlickToDismissState(
                 dismissThresholdRatio = 0.06f,
                 rotateOnDrag = false,
                 rubberBandingSpec = FlickToDismissState.RubberBandingSpec.Disabled,
             )
-            var size by remember { mutableStateOf(IntSize.Zero) }
             val isActive = page == pagerState.settledPage
 
             if (isActive) {
@@ -236,6 +234,25 @@ fun PhotoViewer(
                         }
                     }
                 }
+            }
+
+            if (photo.isVideo) {
+                VideoPage(
+                    photo = photo,
+                    poster = request,
+                    active = isActive && phase == Phase.Open,
+                    casting = castingTo != null,
+                    cast = cast,
+                    flick = flick,
+                    controlsVisible = chromeVisible,
+                    onTap = { chromeVisible = !chromeVisible },
+                )
+                return@HorizontalPager
+            }
+
+            val zoomState = rememberZoomableImageState(rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 10f)))
+            var size by remember { mutableStateOf(IntSize.Zero) }
+            if (isActive) {
                 if (castingTo != null) {
                     LaunchedEffect(photo.id, zoomState) {
                         snapshotFlow { zoomState.zoomableState.transformedContentBounds to size }

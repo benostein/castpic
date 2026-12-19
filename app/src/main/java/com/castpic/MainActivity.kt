@@ -80,7 +80,8 @@ private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel())
         onPauseOrDispose {}
     }
     LaunchedEffect(Unit) {
-        if (access == MediaAccess.None) permissionLauncher.launch(mediaPermissions())
+        // Also asks once more anyone who granted photos before videos were supported.
+        if (access == MediaAccess.None || missingVideoAccess(context)) permissionLauncher.launch(mediaPermissions())
     }
 
     val gridState = rememberLazyGridState()
@@ -160,15 +161,29 @@ private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel())
 }
 
 private fun mediaPermissions(): Array<String> = when {
-    Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
+    Build.VERSION.SDK_INT >= 34 -> arrayOf(
+        Manifest.permission.READ_MEDIA_IMAGES,
+        Manifest.permission.READ_MEDIA_VIDEO,
+        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+    )
+    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
     else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
 }
 
+private fun granted(context: android.content.Context, permission: String) =
+    ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+/** Full photo access from before the app asked for videos too (Android 13+ splits them). */
+private fun missingVideoAccess(context: android.content.Context) =
+    Build.VERSION.SDK_INT >= 33 &&
+        granted(context, Manifest.permission.READ_MEDIA_IMAGES) &&
+        !granted(context, Manifest.permission.READ_MEDIA_VIDEO)
+
 private fun mediaAccess(context: android.content.Context): MediaAccess {
-    fun granted(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
+    fun granted(p: String) = granted(context, p)
     return when {
-        Build.VERSION.SDK_INT >= 33 && granted(Manifest.permission.READ_MEDIA_IMAGES) -> MediaAccess.Full
+        Build.VERSION.SDK_INT >= 33 && (granted(Manifest.permission.READ_MEDIA_IMAGES) || granted(Manifest.permission.READ_MEDIA_VIDEO)) ->
+            MediaAccess.Full
         Build.VERSION.SDK_INT >= 34 && granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) -> MediaAccess.Partial
         Build.VERSION.SDK_INT < 33 && granted(Manifest.permission.READ_EXTERNAL_STORAGE) -> MediaAccess.Full
         else -> MediaAccess.None
