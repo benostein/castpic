@@ -17,8 +17,13 @@ sealed interface GridEntry {
 /**
  * The photos currently shown (after album filtering) and the grid rows built from them,
  * kept together so the grid and the viewer always agree on the list.
+ *
+ * [loaded] is false only for the placeholder before the first query. It travels with the rows
+ * rather than as separate state so the screen never sees "loaded, but no rows yet" and flashes
+ * the empty state.
  */
 class GalleryEntries private constructor(
+    val loaded: Boolean,
     val photos: List<Photo>,
     val entries: List<GridEntry>,
     private val entryIndexByPhotoId: Map<Long, Int>,
@@ -26,7 +31,7 @@ class GalleryEntries private constructor(
     fun entryIndexOf(photoId: Long): Int? = entryIndexByPhotoId[photoId]
 
     companion object {
-        val EMPTY = GalleryEntries(emptyList(), emptyList(), emptyMap())
+        val EMPTY = GalleryEntries(false, emptyList(), emptyList(), emptyMap())
 
         /** Runs off the main thread: ~8,000 photos. Labels are formatted once per month. */
         fun build(photos: List<Photo>): GalleryEntries {
@@ -47,7 +52,7 @@ class GalleryEntries private constructor(
                 byId[photo.id] = entries.size
                 entries += GridEntry.Item(photo, label)
             }
-            return GalleryEntries(photos, entries, byId)
+            return GalleryEntries(true, photos, entries, byId)
         }
     }
 }

@@ -13,7 +13,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -24,26 +23,29 @@ import kotlinx.coroutines.withContext
 class GalleryViewModel(app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app) {
 
     private val repository = MediaStoreRepository(app)
-    private val allPhotos = MutableStateFlow<List<Photo>>(emptyList())
+    /** Null until the first query finishes. */
+    private val allPhotos = MutableStateFlow<List<Photo>?>(null)
 
     /** Selected album, or null for all photos. Survives the app being killed in the background. */
     val album: StateFlow<String?> = saved.getStateFlow(KEY_ALBUM, null)
 
     /** Album names with photo counts, biggest first. */
     val albums: StateFlow<List<Pair<String, Int>>> = allPhotos
-        .map { photos -> photos.groupingBy { it.album }.eachCount().toList().sortedByDescending { it.second } }
+        .map { photos ->
+            photos.orEmpty().groupingBy { it.album }.eachCount().toList().sortedByDescending { it.second } }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Filtered photos and their grid rows, built off the main thread. */
     val gallery: StateFlow<GalleryEntries> = combine(allPhotos, album) { photos, album ->
-        GalleryEntries.build(if (album == null) photos else photos.filter { it.album == album })
+        when {
+            photos == null -> GalleryEntries.EMPTY
+            album == null -> GalleryEntries.build(photos)
+            else -> GalleryEntries.build(photos.filter { it.album == album })
+        }
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, GalleryEntries.EMPTY)
-
-    private val _loaded = MutableStateFlow(false)
-    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
     private var refreshJob: Job? = null
     private var loadedVersion: Pair<Long, Int>? = null
@@ -57,12 +59,11 @@ class GalleryViewModel(app: Application, private val saved: SavedStateHandle) : 
         refreshJob = viewModelScope.launch {
             // Generation catches additions and edits; the count catches deletions.
             val version = withContext(Dispatchers.IO) { mediaGeneration()?.let { it to repository.countPhotos() } }
-            if (!force && _loaded.value && version != null && version == loadedVersion) return@launch
+            if (!force && allPhotos.value != null && version != null && version == loadedVersion) return@launch
             val photos = repository.loadPhotos()
             val changed = withContext(Dispatchers.Default) { photos != allPhotos.value }
             if (changed) allPhotos.value = photos
             loadedVersion = version
-            _loaded.value = true
             val selected = album.value
             if (selected != null && photos.none { it.album == selected }) selectAlbum(null)
         }

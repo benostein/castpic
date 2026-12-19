@@ -1,6 +1,8 @@
 package com.castpic.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -75,7 +77,6 @@ private val TopBarHeight = 64.dp
 @Composable
 fun GalleryScreen(
     entries: GalleryEntries,
-    loaded: Boolean,
     albums: List<Pair<String, Int>>,
     selectedAlbum: String?,
     onSelectAlbum: (String?) -> Unit,
@@ -97,10 +98,12 @@ fun GalleryScreen(
                 action = "Allow access",
                 onAction = onRequestAccess,
             )
-            loaded && entries.entries.isEmpty() -> EmptyState(text = "No photos here yet")
+            entries.loaded && entries.entries.isEmpty() -> EmptyState(text = "No photos here yet")
             else -> {
                 val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
                 val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                // Nothing until the first query lands, then the grid fades in rather than popping.
+                val gridAlpha by animateFloatAsState(if (entries.loaded) 1f else 0f, tween(180), label = "gridIn")
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Adaptive(minSize = 88.dp),
@@ -110,7 +113,7 @@ fun GalleryScreen(
                     ),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = gridAlpha },
                 ) {
                     if (access == MediaAccess.Partial) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "partial") {

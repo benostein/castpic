@@ -78,7 +78,6 @@ private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel())
     val gallery by vm.gallery.collectAsStateWithLifecycle()
     val albums by vm.albums.collectAsStateWithLifecycle()
     val album by vm.album.collectAsStateWithLifecycle()
-    val loaded by vm.loaded.collectAsStateWithLifecycle()
     val castState by cast.castState.collectAsStateWithLifecycle()
     val castingTo by cast.deviceName.collectAsStateWithLifecycle()
     val castingPhotoId by cast.castingPhotoId.collectAsStateWithLifecycle()
@@ -124,7 +123,6 @@ private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel())
 
         GalleryScreen(
             entries = gallery,
-            loaded = loaded,
             albums = albums,
             selectedAlbum = album,
             onSelectAlbum = vm::selectAlbum,
