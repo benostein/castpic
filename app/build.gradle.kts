@@ -11,13 +11,34 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.castpic"
+        applicationId = "com.benostein.castpic"
         // 28 for ImageDecoder (handles EXIF rotation and HEIC for us)
         minSdk = 28
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
-        versionName = "0.1"
+        versionName = "1.0"
         buildConfigField("String", "CAST_APP_ID", "\"$receiverAppId\"")
+    }
+
+    // Upload key for Play. Paths and passwords come from env vars so nothing
+    // secret lives in the repo. Without them, release builds are unsigned.
+    val keystorePath = System.getenv("CASTPIC_KEYSTORE")
+    signingConfigs {
+        if (keystorePath != null) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("CASTPIC_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("CASTPIC_KEY_ALIAS") ?: "upload"
+                keyPassword = System.getenv("CASTPIC_KEY_PASSWORD")
+                    ?: System.getenv("CASTPIC_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (keystorePath != null) signingConfig = signingConfigs.getByName("release")
+        }
     }
 
     buildFeatures {
