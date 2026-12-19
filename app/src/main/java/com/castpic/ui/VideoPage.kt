@@ -109,7 +109,7 @@ fun VideoPage(
     } else {
         null
     }
-    val frames = if (active) rememberFrameGrabber(photo.uri) else null
+    val scrubber = if (active) rememberScrubPlayer(photo.uri) else null
     val tap by rememberUpdatedState(onTap)
 
     Box(Modifier.fillMaxSize()) {
@@ -139,10 +139,11 @@ fun VideoPage(
             }
         }
         val playback = local ?: remote
-        if (playback != null && frames != null) {
+        if (playback != null && scrubber != null) {
             VideoControls(
                 playback,
-                frames,
+                scrubber,
+                uri = photo.uri,
                 aspectRatio = local?.aspectRatio ?: photo.aspectRatio,
                 visible = controlsVisible,
                 fade = { flickFade(flick.offsetFraction) },
@@ -273,7 +274,8 @@ private const val SNAP_MS = 1000L
 @Composable
 private fun VideoControls(
     playback: VideoPlayback,
-    frames: FrameGrabber,
+    scrubber: ScrubPlayer,
+    uri: Uri,
     aspectRatio: Float,
     visible: Boolean,
     fade: () -> Float,
@@ -312,8 +314,19 @@ private fun VideoControls(
     val duration = playback.durationMs
     val density = LocalDensity.current
     val framePx = with(density) { previewSize(aspectRatio).let { it.width.roundToPx() to it.height.roundToPx() } }
-    LaunchedEffect(frames, duration) {
+    // The preview player follows the thumb; scrubbing mode copes with a seek per frame.
+    LaunchedEffect(scrubber, duration) {
         if (duration <= 0) return@LaunchedEffect
+        snapshotFlow { scrub }
+            .filterNotNull()
+            .map { (it * duration).toLong() }
+            .distinctUntilChanged()
+            .collect { scrubber.seekTo(it) }
+    }
+    // Single decoded frames, only if the preview player couldn't run.
+    val frames = if (scrubber.failed) rememberFrameGrabber(uri) else null
+    LaunchedEffect(frames, duration) {
+        if (frames == null || duration <= 0) return@LaunchedEffect
         // A spread of frames in the background, so the first scrub has something everywhere.
         launch {
             delay(PREFETCH_DELAY_MS)
@@ -415,6 +428,7 @@ private fun VideoControls(
         }
         if (previewAlpha > 0f && problem == null) {
             ScrubPreviewCard(
+                player = scrubber.player.takeUnless { scrubber.failed },
                 frame = frame,
                 positionMs = (lastScrub * duration).toLong(),
                 aspectRatio = aspectRatio,

@@ -5,6 +5,18 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Log
 import android.util.LruCache
+import androidx.annotation.OptIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.compose.PlayerSurface
+import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,7 +45,58 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 
 /**
- * Small frames from a video file on the phone, for the scrub preview. Works while casting too,
+ * A muted second player that only ever seeks, drawing the scrub preview straight into the card.
+ *
+ * ExoPlayer's scrubbing mode keeps one decoder running and carries on from where it is, where
+ * MediaMetadataRetriever started a decoder and decoded from the last keyframe for every frame,
+ * which on a video with sparse keyframes (WhatsApp: one every 10s) was slow and laggy.
+ * Reads the file on the phone, so it works while casting too. Audio is switched off entirely.
+ */
+@OptIn(UnstableApi::class)
+class ScrubPlayer(context: Context, uri: Uri) : Player.Listener {
+    val player: ExoPlayer = ExoPlayer.Builder(context).build()
+
+    /** The device couldn't run a second decoder (or this video); fall back to [FrameGrabber]. */
+    var failed by mutableStateOf(false)
+        private set
+
+    init {
+        player.addListener(this)
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+            .build()
+        player.volume = 0f
+        player.setScrubbingModeEnabled(true)
+        player.setMediaItem(MediaItem.fromUri(uri))
+        player.playWhenReady = false
+        player.prepare()
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+        Log.w("ScrubPlayer", "Preview player failed; using single frames", error)
+        failed = true
+    }
+
+    fun seekTo(positionMs: Long) {
+        if (!failed) player.seekTo(positionMs)
+    }
+
+    fun release() {
+        player.removeListener(this)
+        player.release()
+    }
+}
+
+@Composable
+fun rememberScrubPlayer(uri: Uri): ScrubPlayer {
+    val context = LocalContext.current.applicationContext
+    val scrubber = remember(uri) { ScrubPlayer(context, uri) }
+    DisposableEffect(scrubber) { onDispose { scrubber.release() } }
+    return scrubber
+}
+
+/**
+ * Fallback for [ScrubPlayer]: single frames from the video file on the phone. Works while casting too,
  * as the phone still has the file.
  *
  * Frames are exact (OPTION_CLOSEST), not the nearest keyframe: WhatsApp videos can have a
@@ -155,7 +218,7 @@ fun previewSize(aspectRatio: Float): DpSize {
 
 /** The frame and its timestamp, shown above the scrubber's thumb while dragging. */
 @Composable
-fun ScrubPreviewCard(frame: ImageBitmap?, positionMs: Long, aspectRatio: Float, modifier: Modifier = Modifier) {
+fun ScrubPreviewCard(player: Player?, frame: ImageBitmap?, positionMs: Long, aspectRatio: Float, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(10.dp)
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -165,7 +228,10 @@ fun ScrubPreviewCard(frame: ImageBitmap?, positionMs: Long, aspectRatio: Float, 
                 .background(Color.Black)
                 .border(1.dp, Color.White.copy(alpha = 0.25f), shape),
         ) {
-            if (frame != null) {
+            if (player != null) {
+                // TextureView, as a SurfaceView ignores the card's clip and fade.
+                PlayerSurface(player = player, surfaceType = SURFACE_TYPE_TEXTURE_VIEW, modifier = Modifier.matchParentSize())
+            } else if (frame != null) {
                 Image(frame, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
             }
         }
