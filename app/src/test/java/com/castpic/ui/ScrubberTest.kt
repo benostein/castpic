@@ -28,4 +28,14 @@ class ScrubberTest {
 
     @Test
     fun `buckets long videos to the second`() = assertEquals(65_000L, previewBucketMs(64_600, 3_600_000))
+
+    @Test
+    fun `prefetch order covers every step once, halving the gaps`() {
+        val order = prefetchOrder(5)
+        assertEquals(listOf(0f, 1f, 0.5f, 0.25f, 0.75f), order)
+        val big = prefetchOrder(32)
+        assertEquals(32, big.size)
+        assertEquals(32, big.toSet().size)
+        assertEquals(listOf(0f, 1f), big.take(2))
+    }
 }

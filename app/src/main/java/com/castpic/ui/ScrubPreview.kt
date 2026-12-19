@@ -36,30 +36,38 @@ import java.util.concurrent.Executors
  * Small frames from a video file on the phone, for the scrub preview. Works while casting too,
  * as the phone still has the file.
  *
+ * Frames are exact (OPTION_CLOSEST), not the nearest keyframe: WhatsApp videos can have a
+ * keyframe only every 10s, so keyframes alone left the preview stuck on the first and last
+ * frame. An exact frame costs decoding forward from the keyframe before it, so [prefetch]
+ * fills in an even spread up front and [nearestCached] covers the gap while one decodes.
+ *
  * One retriever per video, opened on first use and reused. Calls run one at a time on its own
- * thread; a caller that's cancelled while waiting (a newer position came in) never runs.
+ * thread; a caller that's cancelled while waiting never runs.
  */
 class FrameGrabber(private val context: Context, private val uri: Uri) {
     private val executor = Executors.newSingleThreadExecutor()
     private val dispatcher = executor.asCoroutineDispatcher()
-    private val cache = LruCache<Long, ImageBitmap>(48)
+    private val cache = object : LruCache<Long, ImageBitmap>(CACHE_BYTES) {
+        override fun sizeOf(key: Long, value: ImageBitmap) = value.width * value.height * 4
+    }
 
     // Only touched on the executor's thread.
     private var retriever: MediaMetadataRetriever? = null
     private var unusable = false
     @Volatile private var released = false
 
-    /** Frame nearest a keyframe at or around [positionMs], fitted within [maxWidth] x [maxHeight] px. */
+    /** The frame at [positionMs], fitted within [maxWidth] x [maxHeight] px. */
     suspend fun frameAt(positionMs: Long, maxWidth: Int, maxHeight: Int): ImageBitmap? {
         cache.get(positionMs)?.let { return it }
         return withContext(dispatcher) {
             if (released || unusable) return@withContext null
+            cache.get(positionMs)?.let { return@withContext it }
             try {
                 val r = retriever ?: MediaMetadataRetriever().also {
                     it.setDataSource(context, uri)
                     retriever = it
                 }
-                r.getScaledFrameAtTime(positionMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, maxWidth, maxHeight)
+                r.getScaledFrameAtTime(positionMs * 1000, MediaMetadataRetriever.OPTION_CLOSEST, maxWidth, maxHeight)
                     ?.asImageBitmap()
                     ?.also { cache.put(positionMs, it) }
             } catch (e: Exception) {
@@ -67,6 +75,18 @@ class FrameGrabber(private val context: Context, private val uri: Uri) {
                 unusable = true
                 null
             }
+        }
+    }
+
+    /** The already-decoded frame closest to [positionMs], to show while the exact one decodes. */
+    fun nearestCached(positionMs: Long): ImageBitmap? =
+        cache.snapshot().minByOrNull { (ms, _) -> kotlin.math.abs(ms - positionMs) }?.value
+
+    /** Decodes [PREFETCH_COUNT] frames spread across the video, coarsest spacing first. */
+    suspend fun prefetch(durationMs: Long, maxWidth: Int, maxHeight: Int) {
+        for (fraction in prefetchOrder(PREFETCH_COUNT)) {
+            if (released) return
+            frameAt(previewBucketMs((fraction * durationMs).toLong(), durationMs), maxWidth, maxHeight)
         }
     }
 
@@ -80,6 +100,34 @@ class FrameGrabber(private val context: Context, private val uri: Uri) {
         executor.shutdown()
         cache.evictAll()
     }
+
+    private companion object {
+        const val PREFETCH_COUNT = 32
+        const val CACHE_BYTES = 24 * 1024 * 1024
+    }
+}
+
+/**
+ * Fractions 0..1 at [count] even steps, ordered so each pass halves the gaps: 0, 1, 1/2, 1/4,
+ * 3/4, ... A scrub soon after opening finds a frame near anywhere.
+ */
+fun prefetchOrder(count: Int): List<Float> {
+    if (count < 2) return listOf(0f)
+    val steps = count - 1
+    val order = mutableListOf(0, steps)
+    val seen = order.toMutableSet()
+    var stride = steps
+    while (stride > 1) {
+        val half = stride / 2
+        var i = half
+        while (i < steps) {
+            if (seen.add(i)) order += i
+            i += stride
+        }
+        stride = half
+    }
+    (0..steps).filter { seen.add(it) }.forEach { order += it }
+    return order.map { it.toFloat() / steps }
 }
 
 @Composable

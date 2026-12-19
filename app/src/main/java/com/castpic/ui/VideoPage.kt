@@ -72,6 +72,8 @@ import com.castpic.cast.RemoteVideo
 import com.castpic.gallery.Photo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -311,12 +313,19 @@ private fun VideoControls(
     val framePx = with(density) { previewSize(aspectRatio).let { it.width.roundToPx() to it.height.roundToPx() } }
     LaunchedEffect(frames, duration) {
         if (duration <= 0) return@LaunchedEffect
+        // A spread of frames in the background, so the first scrub has something everywhere.
+        launch {
+            delay(PREFETCH_DELAY_MS)
+            frames.prefetch(duration, framePx.first, framePx.second)
+        }
         // One decode at a time, then on to the newest position, skipping any in between.
         // Not collectLatest: a drag moves faster than a decode, so it would discard every frame.
         snapshotFlow { scrub }
             .filterNotNull()
             .map { previewBucketMs((it * duration).toLong(), duration) }
             .distinctUntilChanged()
+            // Whatever's nearest at once, so the card never sits empty while a frame decodes.
+            .onEach { ms -> frames.nearestCached(ms)?.let { frame = it } }
             .conflate()
             .collect { ms -> frames.frameAt(ms, framePx.first, framePx.second)?.let { frame = it } }
     }
@@ -414,3 +423,6 @@ private fun VideoControls(
         }
     }
 }
+
+/** Lets the video start playing before preview frames compete with it for the decoder. */
+private const val PREFETCH_DELAY_MS = 800L
