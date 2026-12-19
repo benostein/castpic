@@ -43,6 +43,7 @@ window.STORE = {
     fawn: { src: 'photos/1003-w.jpg', w: 1181, h: 664 },
     pugVideo: { src: 'photos/1025-w.jpg', w: 2400, h: 1350 },
     castle: { src: 'photos/castle-hi.jpg', w: 3600, h: 2402 }, // full res: the zoom slide goes in close
+    castleWide: { src: 'photos/castle-w.jpg', w: 3600, h: 2025 }, // 16:9 crop for the README GIF, so the TV has no bars at fit
     pug: { src: 'photos/1025-p.jpg', w: 1600, h: 2400 },
     stag: { src: 'photos/943-p.jpg', w: 1600, h: 2400 },
   },
@@ -142,10 +143,37 @@ window.STORE = {
   // Play icon (512 x 512): src/logo.svg, full-bleed. Play applies the rounded mask.
   icon: { id: 'play-icon' },
 
+  // GitHub README images, rendered to ../docs/images/ by `npm run render:readme`.
+  readme: {
+    // Top of the README, and the repo's social preview (Settings > Social preview).
+    banner: {
+      id: 'readme-banner',
+      look: 'night',
+      title: 'Your photos,\n*on the big screen*',
+      sub: 'Cast from your Android gallery to Chromecast. Zoom in on your phone and the TV follows.',
+      scene: 'banner',
+      photo: 'canoe',
+    },
+    // Store slides side by side, on a transparent background so it suits light and dark mode.
+    strip: { id: 'readme-screenshots', slides: ['01-big-screen', '02-zoom', '04-video', '05-remote'], shrink: 0.6, gap: 24, scale: 1.25 },
+    // Looping GIF: zoom in on the phone, the TV follows a beat behind (as the receiver eases), then back out.
+    zoom: {
+      id: 'readme-zoom',
+      look: 'night',
+      background: '#1D0810', // flat: gradients band in a GIF's 256 colours
+      photo: 'castleWide',
+      view: { scale: 5, cx: 0.41, cy: 0.5 },
+      seconds: 5,
+      fps: 15,
+    },
+  },
+
   // Output sizes. `scale` multiplies the CSS canvas: 540 x 960 at 2 gives Play's 1080 x 1920.
   sizes: {
     phone: { width: 540, height: 960, scale: 2 },
     feature: { width: 1024, height: 500, scale: 1 },
     icon: { width: 512, height: 512, scale: 1 },
+    banner: { width: 1280, height: 640, scale: 1 },
+    zoomGif: { width: 760, height: 400, scale: 0.84 },
   },
 };

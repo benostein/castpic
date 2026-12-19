@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "preview": "node render.mjs --serve",
-    "render": "node render.mjs"
+    "render": "node render.mjs",
+    "render:readme": "node render.mjs --readme"
   },
   "devDependencies": {
     "playwright-core": "^1.57.0"

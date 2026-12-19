@@ -12,8 +12,10 @@
 <script>
   // index.html            all slides side by side, for review
   // index.html?slide=ID   one slide at its real size (what render.mjs screenshots)
+  // index.html?slide=readme-zoom&t=0.4   one frame of the README GIF; render.mjs calls window.frame(t)
   const S = window.STORE;
-  const all = [...S.slides.map((s) => ({ ...s, size: 'phone' })), { ...S.feature, size: 'feature' }];
+  const R = S.readme;
+  const all = [...S.slides.map((s) => ({ ...s, size: 'phone' })), { ...S.feature, size: 'feature' }, { ...R.banner, size: 'banner' }];
 
   // "Pinch to zoom.\n*The TV follows.*" -> HTML. Copy is ours, so no escaping beyond & and <.
   const rich = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\*(.+?)\*/g, '<em>$1</em>').replace(/\n/g, '<br>');
@@ -24,7 +26,7 @@
     const scene = window.SCENES[s.scene];
     if (!look) throw new Error(`${s.id}: no look "${s.look}" in config.looks`);
     if (!scene) throw new Error(`${s.id}: no scene "${s.scene}" in scenes.js`);
-    const brand = s.size === 'feature' ? `<div class="brand"><img src="src/logo.svg">CastPic</div>` : '';
+    const brand = s.size === 'feature' || s.size === 'banner' ? `<div class="brand"><img src="src/logo.svg">CastPic</div>` : '';
     return `
       <div class="canvas ${s.size}" id="canvas" style="width:${width}px;height:${height}px;background:${look.bg};color:${look.text};--em:${look.em}">
         ${scene(s)}
@@ -35,9 +37,37 @@
   // The Play icon is just the store logo, full-bleed: Play rounds the corners itself.
   const icon = (px) => `<div id="canvas" style="width:${px}px;height:${px}px"><img src="src/logo.svg" style="width:100%;height:100%;display:block"></div>`;
 
-  const id = new URLSearchParams(location.search).get('slide');
+  // README screenshot strip: store slides side by side with rounded corners, transparent around them.
+  function strip(attrs = 'id="canvas"') {
+    const { shrink, gap } = R.strip;
+    const { width, height } = S.sizes.phone;
+    const slides = R.strip.slides.map((sid) => {
+      const s = all.find((x) => x.id === sid);
+      if (!s) throw new Error(`readme.strip: no slide "${sid}"`);
+      return `<div style="width:${width * shrink}px;height:${height * shrink}px;overflow:hidden;border-radius:${28 * shrink}px;flex:none">
+        <div style="transform:scale(${shrink});transform-origin:0 0">${canvas(s).replace('id="canvas"', '')}</div></div>`;
+    });
+    return `<div ${attrs} style="display:inline-flex;gap:${gap}px">${slides.join('')}</div>`;
+  }
+
+  // README zoom GIF: one frame at time t (0..1).
+  function zoomFrame(t) {
+    const z = R.zoom;
+    const { width, height } = S.sizes.zoomGif;
+    return `<div class="canvas" style="width:${width}px;height:${height}px;background:${z.background || S.looks[z.look].bg}">${window.SCENES.zoomLoop(z, t)}</div>`;
+  }
+
+  const params = new URLSearchParams(location.search);
+  const id = params.get('slide');
   if (id === S.icon.id) {
     document.body.innerHTML = icon(S.sizes.icon.width);
+  } else if (id === R.strip.id) {
+    document.body.style.background = 'transparent';
+    document.body.innerHTML = strip();
+  } else if (id === R.zoom.id) {
+    document.body.innerHTML = `<div id="canvas"></div>`;
+    window.frame = (t) => { document.getElementById('canvas').innerHTML = zoomFrame(t); };
+    window.frame(Number(params.get('t') || 0.55));
   } else if (id) {
     const s = all.find((x) => x.id === id);
     document.body.innerHTML = s ? canvas(s) : `No slide "${id}"`;
@@ -59,7 +89,18 @@
       <div class="strip">${all.filter((s) => s.size === 'feature').map(fig).join('')}</div>
       <h2>Play icon</h2><p class="hint">512 x 512, shown here with the rounded mask Play applies.</p>
       <div class="strip"><figure><div class="frame" style="width:128px;height:128px;border-radius:20%">${icon(128).replace('id="canvas"', '')}</div>
-        <figcaption><a href="?slide=${S.icon.id}">${S.icon.id}</a></figcaption></figure></div>`;
+        <figcaption><a href="?slide=${S.icon.id}">${S.icon.id}</a></figcaption></figure></div>
+      <h2>README</h2><p class="hint">Banner (also the GitHub social preview), screenshot strip and the zoom GIF, playing live. <code>npm run render:readme</code> writes them to docs/images/.</p>
+      <div class="strip">${all.filter((s) => s.size === 'banner').map(fig).join('')}</div>
+      <div class="strip"><figure><div style="zoom:0.5">${strip('')}</div><figcaption><a href="?slide=${R.strip.id}">${R.strip.id}</a></figcaption></figure></div>
+      <div class="strip"><figure><div id="zoom-preview" class="frame"></div><figcaption><a href="?slide=${R.zoom.id}">${R.zoom.id}</a></figcaption></figure></div>`;
+    // Play the GIF's loop in the page, so timing can be tuned without rendering.
+    const start = performance.now();
+    const tick = (now) => {
+      document.getElementById('zoom-preview').innerHTML = zoomFrame(((now - start) / 1000 / R.zoom.seconds) % 1);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   }
 </script>
 </body>

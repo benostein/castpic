@@ -141,27 +141,27 @@
     `<div class="chip-btn left">${icon('back', 24, '#fff')}</div><div class="chip-btn right">${icon('castConnected', 24, '#fff')}</div>`;
 
   /**
-   * Two fingertips spreading apart, with arrows pointing outwards. `pinch` is [[x, y], [x, y]] in dp.
+   * Two fingertips with arrows: spreading apart, or with `inward` pinching together. `pinch` is [[x, y], [x, y]] in dp.
    * Not part of the app: it's there so a still image reads as "pinching".
    */
-  function pinchMarks([[ax, ay], [bx, by]]) {
-    const angle = (Math.atan2(by - ay, bx - ax) * 180) / Math.PI;
+  function pinchMarks([[ax, ay], [bx, by]], inward = false, alpha = 1) {
+    const angle = (Math.atan2(by - ay, bx - ax) * 180) / Math.PI + (inward ? 180 : 0);
     const arrow = `<svg viewBox="0 0 24 24" width="40" height="40"><path d="M6 12h11M12 6l6 6-6 6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
     const touch = (x, y, deg) => `
-      <div class="touch" style="left:${x}px;top:${y}px"><i></i>
+      <div class="touch" style="left:${x}px;top:${y}px"><i style="transform:scale(${0.6 + 0.4 * alpha})"></i>
         <span class="touch-arrow" style="transform:rotate(${deg}deg) translateX(62px)">${arrow}</span></div>`;
-    return `<div class="pinch">${touch(ax, ay, angle + 180)}${touch(bx, by, angle)}</div>`;
+    return `<div class="pinch" style="opacity:${alpha}">${touch(ax, ay, angle + 180)}${touch(bx, by, angle)}</div>`;
   }
 
   /** Full-screen photo viewer, optionally zoomed. */
-  function viewer({ photo: ref, view, chrome = true, statusBar: status = false, pinch = null }) {
+  function viewer({ photo: ref, view, chrome = true, statusBar: status = false, pinch = null, pinchIn = false, pinchAlpha = 1 }) {
     const p = photo(ref);
     return `
       <div class="screen viewer">
         ${placed(p, DP_W, DP_H, view)}
         ${statusBar(status)}
         ${topButtons(chrome)}
-        ${pinch ? pinchMarks(pinch) : ''}
+        ${pinch ? pinchMarks(pinch, pinchIn, pinchAlpha) : ''}
         ${navPill()}
       </div>`;
   }

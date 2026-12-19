@@ -68,6 +68,47 @@
       ].join('');
     },
 
+    // 1280 x 640 README banner and GitHub social preview: like the feature graphic, with room for a subline.
+    banner: (s) => [
+      at('left:690px; top:88px', tv(receiver.photo(photo(s.photo)), { width: 700, ...glowing(s) })),
+      at('left:628px; top:196px', phone(gallery({ onTv: s.photo }), { width: 250, cls: 'shadow-lg' })),
+    ].join(''),
+
+    // One frame of the README zoom GIF, `t` from 0 to 1 across the loop. TV left, phone right.
+    zoomLoop: (s, t) => {
+      const { scale, cx, cy } = s.view;
+      // Hold at fit, zoom in, hold, zoom out, hold. Returns 0 (fit) to 1 (zoomed) and the pinch direction.
+      const phase = (u) => {
+        const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+        const clamp = (x) => Math.min(1, Math.max(0, x));
+        if (u < 0.12) return { z: 0 };
+        if (u < 0.48) return { z: ease(clamp((u - 0.12) / 0.36)), moving: 'out' };
+        if (u < 0.68) return { z: 1 };
+        if (u < 0.92) return { z: 1 - ease(clamp((u - 0.68) / 0.24)), moving: 'in' };
+        return { z: 0 };
+      };
+      // Fingertips land just before each zoom and lift just after: 0 (gone) to 1 (pressed), and which way they move.
+      const touchAt = (u) => {
+        const pad = 0.05;
+        const smooth = (x) => x * x * (3 - 2 * x);
+        for (const [start, end, dir] of [[0.12, 0.48, 'out'], [0.68, 0.92, 'in']]) {
+          if (u >= start - pad && u <= end + pad) return { a: smooth(Math.min(1, (u - start + pad) / pad, (end + pad - u) / pad)), dir };
+        }
+        return { a: 0 };
+      };
+      // Zoom evenly in log space, like the receiver does.
+      const viewAt = (z) => ({ scale: Math.exp(Math.log(scale) * z), cx: 0.5 + (cx - 0.5) * z, cy: 0.5 + (cy - 0.5) * z });
+      const now = phase(t);
+      const tvLag = phase((t - 0.02 + 1) % 1); // ~100ms: the receiver eases towards the phone, so it trails slightly
+      const touch = touchAt(t);
+      const spread = 70 + 120 * now.z;
+      const pinch = touch.a > 0 ? [[206 - spread * 0.6, 458 - spread], [206 + spread * 0.6, 458 + spread]] : null;
+      return [
+        at('left:30px; top:46px', tv(receiver.photo(photo(s.photo), viewAt(tvLag.z)), { width: 500 })),
+        at('right:30px; top:17px', phone(viewer({ photo: s.photo, view: viewAt(now.z), chrome: false, pinch, pinchIn: touch.dir === 'in', pinchAlpha: touch.a }), { width: 170, cls: 'shadow-lg' })),
+      ].join('');
+    },
+
     // 1024 x 500: headline on the left, TV and phone on the right.
     feature: (s) => [
       at('left:548px; top:64px', tv(receiver.photo(photo(s.photo)), { width: 560, ...glowing(s) })),

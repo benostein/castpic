@@ -9,6 +9,7 @@ npm install          # once; uses your installed Google Chrome, no browser downl
 npm run preview      # http://localhost:4321/store/ shows every image side by side
 npm run render       # writes out/phone/*.png, out/feature-graphic.png and out/play-icon.png
 npm run render 02    # just the slides whose id contains "02"
+npm run render:readme  # the GitHub README images, into ../docs/images/ (committed; needs ffmpeg)
 ```
 
 Output PNGs are opaque RGB, which is what Play wants.
@@ -23,6 +24,7 @@ Output PNGs are opaque RGB, which is what Play wants.
 | Photos in the gallery grid | `config.js` > `gallery`, files in `photos/` |
 | Where the phone and TV sit on a slide | `src/scenes.js` |
 | How an app screen looks (after a UI change in the app) | `src/app-ui.js`, `src/style.css` |
+| README banner, screenshot strip, zoom GIF | `config.js` > `readme` |
 
 In headlines, `*words in asterisks*` get the highlight colour and `\n` forces a line break.
 
@@ -39,3 +41,13 @@ Demo photos are from Unsplash via Picsum (free for commercial use, credits in `p
 The mocks copy sizes and colours from `app/src/main/java/com/castpic/ui/`, and the TV uses the same `{scale, cx, cy}` layout as `receiver/receiver.js`, so a zoom shown on a slide is what the TV would really show. If the app UI changes, update the matching function in `src/app-ui.js` so the listing doesn't drift.
 
 Play's rules: 2 to 8 phone screenshots, each side 320 to 3840 px, 9:16 or 16:9 for the 1080p promo slots. Feature graphic exactly 1024 x 500. To export bigger, raise `sizes.phone.scale` in `config.js`.
+
+## README images
+
+`npm run render:readme` writes three images to `docs/images/`, which the top-level README uses:
+
+- `banner.png` (1280 x 640): also upload it as the repo's social preview (GitHub > Settings > Social preview).
+- `screenshots.png`: the store slides listed in `readme.strip`, on a transparent background so it works in light and dark mode.
+- `zoom.gif`: the zoom slide animated. The page draws each frame with `window.frame(t)` and ffmpeg stitches them. The overview page plays it live, so timing can be tuned without rendering. Keep it under about 4MB; lower `sizes.zoomGif.scale` or `fps` if it grows.
+
+Unlike `out/`, these are committed, so re-run it after changing anything they show.

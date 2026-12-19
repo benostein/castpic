@@ -1,9 +1,20 @@
+<img src="docs/images/banner.png" alt="CastPic: your photos, on the big screen" width="100%">
+
 # CastPic
 
 Cast photos and videos from your Android gallery to a Chromecast. Pinch-zoom and pan on the phone and the TV follows along; play, pause and scrub videos from the phone.
 
+<p align="center"><img src="docs/images/zoom.gif" alt="Zooming into a photo on the phone, and the TV zooming into the same spot" width="638"></p>
+
+There are no ads and no account. Photos go straight from your phone to the TV over your Wi-Fi.
+
+<img src="docs/images/screenshots.png" alt="Screenshots: casting from the gallery, mirrored zoom, video playback and the cast controls" width="100%">
+
+## In this repo
+
 - `app/` - the Android app (Kotlin, Jetpack Compose)
 - `receiver/` - the page the Chromecast loads (plain HTML/JS, no build step)
+- `store/` - builds the Play Store images and the images in this README (see [store/README.md](store/README.md))
 
 ## One-off setup
 
