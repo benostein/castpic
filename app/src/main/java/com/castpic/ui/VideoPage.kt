@@ -20,21 +20,30 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -62,6 +71,11 @@ import com.castpic.cast.CastController
 import com.castpic.cast.RemoteVideo
 import com.castpic.gallery.Photo
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlin.math.roundToInt
 import me.saket.telephoto.ExperimentalTelephotoApi
 import me.saket.telephoto.flick.FlickToDismiss
 import me.saket.telephoto.flick.FlickToDismissState
@@ -92,6 +106,7 @@ fun VideoPage(
     } else {
         null
     }
+    val frames = if (active) rememberFrameGrabber(photo.uri) else null
     val tap by rememberUpdatedState(onTap)
 
     Box(Modifier.fillMaxSize()) {
@@ -120,7 +135,16 @@ fun VideoPage(
                 }
             }
         }
-        (local ?: remote)?.let { VideoControls(it, controlsVisible, fade = { flickFade(flick.offsetFraction) }) }
+        val playback = local ?: remote
+        if (playback != null && frames != null) {
+            VideoControls(
+                playback,
+                frames,
+                aspectRatio = local?.aspectRatio ?: photo.aspectRatio,
+                visible = controlsVisible,
+                fade = { flickFade(flick.offsetFraction) },
+            )
+        }
     }
 }
 
@@ -228,25 +252,85 @@ private class RemotePlayback(
     override fun seekTo(positionMs: Long) = cast.seekTo(id, positionMs)
 }
 
+/**
+ * Where to draw the playhead [elapsedMs] after it was at [shownMs], given the player now says
+ * [targetMs]. It runs on at real speed and eases out small differences rather than stepping
+ * (the TV's reports arrive a little late, so they'd pull it back each time). It never goes
+ * backwards by itself; a big difference, like a seek, jumps straight there.
+ */
+internal fun smoothPosition(shownMs: Long, targetMs: Long, elapsedMs: Long): Long {
+    val advanced = shownMs + elapsedMs
+    val error = targetMs - advanced
+    if (error > SNAP_MS || error < -SNAP_MS) return targetMs
+    return maxOf(shownMs, advanced + error / 8)
+}
+
+private const val SNAP_MS = 1000L
+
 @Composable
-private fun VideoControls(playback: VideoPlayback, visible: Boolean, fade: () -> Float) {
+private fun VideoControls(
+    playback: VideoPlayback,
+    frames: FrameGrabber,
+    aspectRatio: Float,
+    visible: Boolean,
+    fade: () -> Float,
+) {
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(150), label = "videoControls")
+    // RemotePlayback is replaced on every report from the TV; keep the same loop and position.
+    val current by rememberUpdatedState(playback)
+    val showing by rememberUpdatedState(visible)
     var position by remember { mutableLongStateOf(playback.positionMs()) }
     // While dragging the scrubber: where it is, as a fraction of the video.
     var scrub by remember { mutableStateOf<Float?>(null) }
-    LaunchedEffect(playback) {
+    // Last scrub position, so the preview keeps its place while fading out.
+    var lastScrub by remember { mutableFloatStateOf(0f) }
+    var frame by remember { mutableStateOf<ImageBitmap?>(null) }
+    // The slider's bounds within these controls, to put the preview above its thumb.
+    var sliderBounds by remember { mutableStateOf(Rect.Zero) }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(Unit) {
+        var last = withFrameMillis { it }
         while (true) {
-            position = playback.positionMs()
-            delay(200)
+            if (current.playing && showing) {
+                // Every frame, so the scrubber glides rather than steps.
+                val now = withFrameMillis { it }
+                val p = smoothPosition(position, current.positionMs(), now - last)
+                val d = current.durationMs
+                position = if (d > 0) p.coerceAtMost(d) else p
+                last = now
+            } else {
+                position = current.positionMs()
+                delay(200)
+                last = withFrameMillis { it }
+            }
         }
     }
+    val duration = playback.durationMs
+    val density = LocalDensity.current
+    val framePx = with(density) { previewSize(aspectRatio).let { it.width.roundToPx() to it.height.roundToPx() } }
+    LaunchedEffect(frames, duration) {
+        if (duration <= 0) return@LaunchedEffect
+        // Latest position wins: a newer one cancels the request still waiting for the retriever.
+        snapshotFlow { scrub }
+            .filterNotNull()
+            .map { previewBucketMs((it * duration).toLong(), duration) }
+            .distinctUntilChanged()
+            .collectLatest { ms -> frames.frameAt(ms, framePx.first, framePx.second)?.let { frame = it } }
+    }
+    val previewAlpha by animateFloatAsState(if (scrub != null) 1f else 0f, tween(if (scrub != null) 90 else 160), label = "scrubPreview")
+
     // Not composed at all once faded out, so the hidden buttons don't swallow taps on the video.
     if (alpha == 0f) return
 
-    val duration = playback.durationMs
     val problem = playback.problem
     // They sit outside the drag-to-dismiss, so they fade out as it starts rather than stay put.
-    Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha * fade() }) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .graphicsLayer { this.alpha = alpha * fade() },
+    ) {
         if (problem == null) {
             IconButton(
                 onClick = playback::togglePlay,
@@ -278,9 +362,14 @@ private fun VideoControls(playback: VideoPlayback, visible: Boolean, fade: () ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val shown = scrub?.let { (it * duration).toLong() } ?: position
                     Text(formatDuration(shown), style = MaterialTheme.typography.labelMedium, color = Color.White)
-                    Slider(
+                    // Not tied to `visible`: the controls stop composing once faded, and a slider
+                    // that styles itself as disabled turned white as they faded out.
+                    CastSlider(
                         value = scrub ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
-                        onValueChange = { scrub = it },
+                        onValueChange = {
+                            scrub = it
+                            lastScrub = it
+                        },
                         onValueChangeFinished = {
                             scrub?.let {
                                 val ms = (it * duration).toLong()
@@ -289,17 +378,37 @@ private fun VideoControls(playback: VideoPlayback, visible: Boolean, fade: () ->
                             }
                             scrub = null
                         },
-                        enabled = visible && duration > 0,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Accent,
-                            activeTrackColor = Accent,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.3f),
-                        ),
-                        modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+                        enabled = duration > 0,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 6.dp)
+                            .onGloballyPositioned { sliderBounds = it.boundsInRoot() },
                     )
                     Text(formatDuration(duration), style = MaterialTheme.typography.labelMedium, color = Color.White)
                 }
             }
+        }
+        if (previewAlpha > 0f && problem == null) {
+            ScrubPreviewCard(
+                frame = frame,
+                positionMs = (lastScrub * duration).toLong(),
+                aspectRatio = aspectRatio,
+                modifier = Modifier
+                    .graphicsLayer { this.alpha = previewAlpha }
+                    .layout { measurable, constraints ->
+                        val p = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            val bounds = sliderBounds.translate(-origin)
+                            val inset = SliderInset.toPx()
+                            val thumbX = bounds.left + inset + lastScrub * (bounds.width - 2 * inset)
+                            val margin = 8.dp.toPx()
+                            val x = (thumbX - p.width / 2).coerceIn(margin, (constraints.maxWidth - p.width - margin).coerceAtLeast(margin))
+                            // Bottom just clear of the enlarged thumb.
+                            val y = bounds.center.y - 20.dp.toPx() - p.height
+                            p.place(x.roundToInt(), y.roundToInt())
+                        }
+                    },
+            )
         }
     }
 }

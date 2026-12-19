@@ -113,14 +113,12 @@ body { font-family: "Google Sans", sans-serif; -webkit-font-smoothing: antialias
 .pinch .touch i { position: absolute; left: -32px; top: -32px; width: 64px; height: 64px; border-radius: 50%; background: rgba(255, 255, 255, 0.38); border: 2.5px solid #fff; box-shadow: 0 0 0 8px rgba(255, 255, 255, 0.16), 0 6px 18px rgba(0, 0, 0, 0.35); }
 .pinch .touch-arrow { position: absolute; left: -20px; top: -20px; width: 40px; height: 40px; transform-origin: 20px 20px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.5)); }
 .vplay { position: absolute; left: 50%; top: 50%; width: 72px; height: 72px; margin: -36px 0 0 -36px; border-radius: 50%; background: rgba(0, 0, 0, 0.4); display: grid; place-items: center; }
-.vcontrols { position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 16px 42px; display: flex; align-items: center; gap: 12px; font-size: 12px; font-weight: 500; background: linear-gradient(transparent, rgba(0, 0, 0, 0.6)); }
+.vcontrols { position: absolute; left: 0; right: 0; bottom: 0; padding: 40px 16px 42px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; background: linear-gradient(transparent, rgba(0, 0, 0, 0.6)); }
+/* CastSlider: thin rounded track inset by the thumb's radius plus a little, round thumb. */
 .slider { --p: 0.5; position: relative; flex: 1; height: 20px; }
-.slider i { position: absolute; left: 0; right: 0; top: 8px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.3); }
-.slider i::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p) * 100%); background: #ED1849; border-radius: 2px; }
-.slider b { position: absolute; top: 0; left: calc(var(--p) * 100% - 10px); width: 20px; height: 20px; border-radius: 50%; background: #ED1849; }
-.slider.thick i { height: 16px; top: 2px; border-radius: 8px; background: rgba(255, 255, 255, 0.2); }
-.slider.thick i::before { border-radius: 8px; }
-.slider.thick b { width: 4px; height: 44px; top: -12px; border-radius: 2px; left: calc(var(--p) * 100% + 4px); }
+.slider i { position: absolute; left: 10px; right: 10px; top: 8px; height: 4px; border-radius: 2px; overflow: hidden; background: rgba(255, 255, 255, 0.28); }
+.slider i::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p) * 100%); background: #ED1849; }
+.slider b { position: absolute; top: 3px; left: calc(10px + var(--p) * (100% - 20px) - 7px); width: 14px; height: 14px; border-radius: 50%; background: #ED1849; }
 
 /* Bottom sheets */
 .scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 5; }
