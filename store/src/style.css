@@ -109,6 +109,8 @@ body { font-family: "Google Sans", sans-serif; -webkit-font-smoothing: antialias
 .chip-btn { position: absolute; top: 48px; z-index: 3; width: 40px; height: 40px; border-radius: 50%; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; }
 .chip-btn.left { left: 12px; }
 .chip-btn.right { right: 12px; }
+.chip-pill { position: absolute; top: 48px; right: 60px; z-index: 3; height: 40px; border-radius: 20px; background: rgba(0, 0, 0, 0.35); display: flex; }
+.chip-pill i { width: 40px; height: 40px; display: grid; place-items: center; }
 .pinch .touch { position: absolute; width: 0; height: 0; z-index: 4; }
 .pinch .touch i { position: absolute; left: -32px; top: -32px; width: 64px; height: 64px; border-radius: 50%; background: rgba(255, 255, 255, 0.38); border: 2.5px solid #fff; box-shadow: 0 0 0 8px rgba(255, 255, 255, 0.16), 0 6px 18px rgba(0, 0, 0, 0.35); }
 .pinch .touch-arrow { position: absolute; left: -20px; top: -20px; width: 40px; height: 40px; transform-origin: 20px 20px; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.5)); }

@@ -7,9 +7,11 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
@@ -102,6 +104,7 @@ private fun flightRequest(context: Context, photo: Photo, container: Size) =
  *
  * @param initialPhotoId photo to open on. Later changes are ignored; the pager owns the position.
  * @param cellBounds where a photo's grid cell is on screen, or null if it isn't visible.
+ * @param onDeleted a photo was binned from the viewer; it's dropped from the pager straight away.
  */
 @OptIn(ExperimentalTelephotoApi::class)
 @Composable
@@ -112,13 +115,18 @@ fun PhotoViewer(
     castingTo: String?,
     cellBounds: (Long) -> Rect?,
     onPageSettled: (Photo) -> Unit,
+    onDeleted: (Photo) -> Unit,
     onClosed: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val context = LocalContext.current
         val container = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
+        // Deleted items vanish at once rather than when the gallery next reloads. The pager is
+        // keyed by id, so it stays on the same index: the next item, or the previous if it was last.
+        var deletedIds by remember { mutableStateOf(emptySet<Long>()) }
+        val shown = remember(photos, deletedIds) { if (deletedIds.isEmpty()) photos else photos.filterNot { it.id in deletedIds } }
         // Effects and callbacks below outlive recompositions; always read the latest values.
-        val photosNow by rememberUpdatedState(photos)
+        val photosNow by rememberUpdatedState(shown)
         val containerNow by rememberUpdatedState(container)
         val castingNow by rememberUpdatedState(castingTo)
 
@@ -140,7 +148,7 @@ fun PhotoViewer(
         var closingCell by remember { mutableStateOf<Rect?>(null) }
         var closingBackdrop by remember { mutableFloatStateOf(1f) }
 
-        if (photos.isEmpty() || openPhoto == null) {
+        if (shown.isEmpty() || openPhoto == null) {
             LaunchedEffect(Unit) { onClosed() }
             return@BoxWithConstraints
         }
@@ -170,11 +178,18 @@ fun PhotoViewer(
         BackHandler { close() }
 
         // Show the settled item on the TV (preloading neighbours) and warm its flight image.
+        // Watches the item as well as the index, as a delete changes the item without a swipe.
         LaunchedEffect(pagerState) {
             var previous: Int? = null
-            snapshotFlow { pagerState.settledPage }.collect { page ->
+            var previousId: Long? = null
+            snapshotFlow { pagerState.settledPage to photosNow.getOrNull(pagerState.settledPage)?.id }.collect { (page, id) ->
                 val list = photosNow
                 val photo = list.getOrNull(page) ?: return@collect
+                if (id == previousId) {
+                    previous = page // Items were added or removed before it; it's still the same one.
+                    return@collect
+                }
+                previousId = id
                 onPageSettled(photo)
                 SingletonImageLoader.get(context).enqueue(flightRequest(context, photo, containerNow))
                 if (castingNow != null) {
@@ -316,22 +331,32 @@ fun PhotoViewer(
 
         val chromeBase by animateFloatAsState(if (chromeVisible && phase == Phase.Open) 1f else 0f, tween(150), label = "chrome")
         val chromeEnabled = chromeVisible && phase == Phase.Open
-        val chromeModifier = Modifier
+        val chromeFade = Modifier
             .statusBarsPadding()
             .padding(8.dp)
             .graphicsLayer { alpha = chromeBase * flickFade(activeFlick?.offsetFraction ?: 0f) }
-            .background(Color.Black.copy(alpha = 0.35f), CircleShape)
-        IconButton(onClick = { close() }, enabled = chromeEnabled, modifier = chromeModifier) {
+        val chip = Modifier.background(Color.Black.copy(alpha = 0.35f), CircleShape)
+        IconButton(onClick = { close() }, enabled = chromeEnabled, modifier = chromeFade.then(chip)) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
         }
-        // Device picker, or once connected, the TV's volume and "Stop casting".
-        val openCastDialog = rememberCastDialog()
-        IconButton(onClick = openCastDialog, enabled = chromeEnabled, modifier = Modifier.align(Alignment.TopEnd).then(chromeModifier)) {
-            Icon(
-                painterResource(if (castingTo != null) R.drawable.ic_cast_connected else R.drawable.ic_cast),
-                contentDescription = if (castingTo != null) "Casting to $castingTo" else "Cast to TV",
-                tint = Color.White,
+        Row(Modifier.align(Alignment.TopEnd).then(chromeFade), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ViewerActions(
+                photo = shown.getOrNull(pagerState.settledPage),
+                enabled = chromeEnabled,
+                onDeleted = { photo ->
+                    deletedIds = deletedIds + photo.id
+                    onDeleted(photo)
+                },
             )
+            // Device picker, or once connected, the TV's volume and "Stop casting".
+            val openCastDialog = rememberCastDialog()
+            IconButton(onClick = openCastDialog, enabled = chromeEnabled, modifier = chip) {
+                Icon(
+                    painterResource(if (castingTo != null) R.drawable.ic_cast_connected else R.drawable.ic_cast),
+                    contentDescription = if (castingTo != null) "Casting to $castingTo" else "Cast to TV",
+                    tint = Color.White,
+                )
+            }
         }
     }
 }

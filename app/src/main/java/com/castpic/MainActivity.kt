@@ -243,6 +243,8 @@ private fun CastPicApp(
                             }
                         }
                     },
+                    // Binned items drop out of MediaStore's queries; reload so the grid loses them too.
+                    onDeleted = { vm.refresh(force = true) },
                     onClosed = {
                         viewerPhotoId = null
                         if (shareOnly) onFinish()
