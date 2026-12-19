@@ -93,7 +93,7 @@
     splash: () => `
       <div class="rx rx-splash">
         <img src="../receiver/logo.svg" width="96" height="96">
-        <div class="t">CastPic</div><div class="h">Open a photo on your phone</div>
+        <div class="t">CastPic</div><div class="h">Open a photo or video on your phone</div>
       </div>`,
   };
 
