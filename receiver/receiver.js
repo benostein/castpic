@@ -27,6 +27,7 @@
   const SHOW_PROGRESS_MS = 400;  // only show the loading line if a photo takes longer than this
   const TRANSITION_MS = 650;
   const STATUS_MS = 1000;        // how often a playing video reports its position
+  const FIRST_FRAME_TIMEOUT_MS = 3000; // unmute by then even if no frame was reported
 
   const layers = ['a', 'b'].map((id) => ({ el: document.getElementById(id), img: null, blobUrl: null, freeTimer: 0 }));
   const splash = document.getElementById('splash');
@@ -153,7 +154,13 @@
       video = v;
       watch(v, id);
       reply({ type: 'loaded', id });
-      v.play().catch((err) => { console.warn('Autoplay refused', err); sendStatus(v, id); });
+      // Muted until a frame is actually on screen: the Chromecast starts audio well before
+      // its video plane shows anything, so sound would play over a still or a black box.
+      v.muted = true;
+      v.play()
+        .then(() => firstFramePresented(v))
+        .then(() => { if (video === v) v.muted = false; })
+        .catch((err) => { console.warn('Autoplay refused', err); v.muted = false; sendStatus(v, id); });
     };
     const failed = () => {
       v.removeEventListener('loadeddata', ready);
@@ -166,6 +173,16 @@
     v.addEventListener('loadeddata', ready, { once: true });
     v.addEventListener('error', failed, { once: true });
     v.src = src;
+  }
+
+  // Resolves once the video has put a frame on screen (or after a safety timeout, so a
+  // browser without requestVideoFrameCallback, or a stalled stream, doesn't stay silent).
+  function firstFramePresented(v) {
+    return new Promise((resolve) => {
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => resolve());
+      else v.addEventListener('timeupdate', () => resolve(), { once: true });
+      setTimeout(resolve, FIRST_FRAME_TIMEOUT_MS);
+    });
   }
 
   // Report position to the phone on every change, and once a second while playing.
