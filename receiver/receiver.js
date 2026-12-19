@@ -27,7 +27,8 @@
   const SHOW_PROGRESS_MS = 400;  // only show the loading line if a photo takes longer than this
   const TRANSITION_MS = 650;
   const STATUS_MS = 1000;        // how often a playing video reports its position
-  const FIRST_FRAME_TIMEOUT_MS = 3000; // unmute by then even if no frame was reported
+  const VIDEO_PLANE_LAG_S = 0.5;       // how long old Chromecasts take to show video once playing
+  const FIRST_FRAME_TIMEOUT_MS = 2000; // unmute by then even if playback stalls
 
   const layers = ['a', 'b'].map((id) => ({ el: document.getElementById(id), img: null, blobUrl: null, freeTimer: 0 }));
   const splash = document.getElementById('splash');
@@ -175,12 +176,19 @@
     v.src = src;
   }
 
-  // Resolves once the video has put a frame on screen (or after a safety timeout, so a
-  // browser without requestVideoFrameCallback, or a stalled stream, doesn't stay silent).
+  // Resolves once the video's picture should be on screen. Where requestVideoFrameCallback
+  // works it says so exactly. Older Chromecasts draw video on a hardware plane and never fire
+  // it (nor count decoded frames), so there we go by playback time: the plane is up after
+  // roughly VIDEO_PLANE_LAG_S of play. A stall can't keep it silent past the timeout.
   function firstFramePresented(v) {
     return new Promise((resolve) => {
       if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => resolve());
-      else v.addEventListener('timeupdate', () => resolve(), { once: true });
+      const onTime = () => {
+        if (v.currentTime < VIDEO_PLANE_LAG_S) return;
+        v.removeEventListener('timeupdate', onTime);
+        resolve();
+      };
+      v.addEventListener('timeupdate', onTime);
       setTimeout(resolve, FIRST_FRAME_TIMEOUT_MS);
     });
   }
