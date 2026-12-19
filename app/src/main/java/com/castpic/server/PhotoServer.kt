@@ -203,8 +203,9 @@ class PhotoServer(context: Context) {
     }
 
     private inner class Httpd(hostname: String?) : NanoHTTPD(hostname, 0) {
-        private val path = Regex("^/p/([0-9a-f]+)/([shc])/(\\d+)\\.jpg$")
-        private val videoPath = Regex("^/v/([0-9a-f]+)/(\\d+)$")
+        // Ids can be negative: items shared in from other apps (see Photo.isExternal).
+        private val path = Regex("^/p/([0-9a-f]+)/([shc])/(-?\\d+)\\.jpg$")
+        private val videoPath = Regex("^/v/([0-9a-f]+)/(-?\\d+)$")
 
         override fun serve(session: IHTTPSession): Response {
             if (session.method == Method.OPTIONS) {
