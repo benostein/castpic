@@ -16,8 +16,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -216,18 +214,13 @@ private fun CastControlsSheet(deviceName: String, cast: CastController, onDismis
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 24.dp)) {
             Icon(painterResource(R.drawable.ic_volume), contentDescription = "TV volume", tint = Color.White)
-            Slider(
+            CastSlider(
                 value = dragging ?: volume,
                 onValueChange = {
                     dragging = it
                     cast.setVolume(it)
                 },
                 onValueChangeFinished = { dragging = null },
-                colors = SliderDefaults.colors(
-                    thumbColor = Accent,
-                    activeTrackColor = Accent,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.2f),
-                ),
                 modifier = Modifier.weight(1f).padding(start = 16.dp),
             )
         }

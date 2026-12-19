@@ -194,7 +194,7 @@
     return sheet(under, `
       <div class="row">${icon('castConnected', 28, T.accent)}
         <div class="sheet-text"><div class="t semi">${S.tvName}</div><div class="s">Casting</div></div></div>
-      <div class="row vol">${icon('volume', 24, '#fff')}<div class="slider thick" style="--p:${volume}"><i></i><b></b></div></div>
+      <div class="row vol">${icon('volume', 24, '#fff')}<div class="slider" style="--p:${volume}"><i></i><b></b></div></div>
       <div class="stop">Stop casting</div>`);
   }
 
