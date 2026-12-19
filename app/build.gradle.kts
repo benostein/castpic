@@ -82,6 +82,7 @@ dependencies {
     implementation("androidx.media3:media3-ui-compose:1.8.0")
 
     implementation("org.nanohttpd:nanohttpd:2.3.1")
+    implementation("androidx.exifinterface:exifinterface:1.4.1")
 
     testImplementation("junit:junit:4.13.2")
 }

@@ -66,10 +66,10 @@ fun rememberCastDialog(): () -> Unit {
     return remember { { sheet = if (cast.isCasting) CastSheet.Controls else CastSheet.Picker } }
 }
 
-/** Dark, rounded sheet shared by the Cast picker and controls. [content] gets a function that animates it away. */
+/** Dark, rounded sheet shared by the Cast picker, Cast controls and photo info. [content] gets a function that animates it away. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CastSheetFrame(onDismiss: () -> Unit, content: @Composable ColumnScope.(close: (then: () -> Unit) -> Unit) -> Unit) {
+internal fun CastSheetFrame(onDismiss: () -> Unit, content: @Composable ColumnScope.(close: (then: () -> Unit) -> Unit) -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val close: (() -> Unit) -> Unit = { then ->
