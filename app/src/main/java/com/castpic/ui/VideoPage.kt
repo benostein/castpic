@@ -71,6 +71,7 @@ import com.castpic.cast.CastController
 import com.castpic.cast.RemoteVideo
 import com.castpic.gallery.Photo
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -318,6 +319,16 @@ private fun VideoControls(
             delay(PREFETCH_DELAY_MS)
             frames.prefetch(duration, framePx.first, framePx.second)
         }
+        // A frame only replaces one further from the thumb. Decodes finish after the finger has
+        // moved on, and the nearest cached frame can be further off than the one showing, so
+        // taking every frame as it came flashed stale ones. (Both run on the main thread.)
+        var frameMs = -1L
+        var targetMs = 0L
+        fun offer(at: Long, bitmap: ImageBitmap) {
+            if (frameMs >= 0 && abs(at - targetMs) > abs(frameMs - targetMs)) return
+            frame = bitmap
+            frameMs = at
+        }
         // One decode at a time, then on to the newest position, skipping any in between.
         // Not collectLatest: a drag moves faster than a decode, so it would discard every frame.
         snapshotFlow { scrub }
@@ -325,9 +336,12 @@ private fun VideoControls(
             .map { previewBucketMs((it * duration).toLong(), duration) }
             .distinctUntilChanged()
             // Whatever's nearest at once, so the card never sits empty while a frame decodes.
-            .onEach { ms -> frames.nearestCached(ms)?.let { frame = it } }
+            .onEach { ms ->
+                targetMs = ms
+                frames.nearestCached(ms)?.let { (at, bitmap) -> offer(at, bitmap) }
+            }
             .conflate()
-            .collect { ms -> frames.frameAt(ms, framePx.first, framePx.second)?.let { frame = it } }
+            .collect { ms -> frames.frameAt(ms, framePx.first, framePx.second)?.let { offer(ms, it) } }
     }
     val previewAlpha by animateFloatAsState(if (scrub != null) 1f else 0f, tween(if (scrub != null) 90 else 160), label = "scrubPreview")
 

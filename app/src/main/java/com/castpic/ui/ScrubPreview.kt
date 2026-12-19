@@ -79,8 +79,8 @@ class FrameGrabber(private val context: Context, private val uri: Uri) {
     }
 
     /** The already-decoded frame closest to [positionMs], to show while the exact one decodes. */
-    fun nearestCached(positionMs: Long): ImageBitmap? =
-        cache.snapshot().minByOrNull { (ms, _) -> kotlin.math.abs(ms - positionMs) }?.value
+    fun nearestCached(positionMs: Long): Pair<Long, ImageBitmap>? =
+        cache.snapshot().minByOrNull { (ms, _) -> kotlin.math.abs(ms - positionMs) }?.toPair()
 
     /** Decodes [PREFETCH_COUNT] frames spread across the video, coarsest spacing first. */
     suspend fun prefetch(durationMs: Long, maxWidth: Int, maxHeight: Int) {
