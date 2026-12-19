@@ -6,10 +6,13 @@
 //   {type:"view",  id, scale, cx, cy}                      scale relative to fit; centre in image fractions
 //   {type:"video", id, url, poster, dir}                   play a video (poster shown while it buffers)
 //   {type:"play" | "pause", id} / {type:"seek", id, t}     control the video; t in ms
+//   {type:"hello"}                                         asks which video codecs the TV can decode
+//   {type:"progress", id, p}                               phone is converting video id; p from 0 to 1
 // url is sized for a 1080p screen; hiUrl is full resolution, fetched only once zoomed in.
 // dir: 1 = swiped to next item, -1 = previous, 0 = jumped. Drives the transition direction.
 // Replies: {type:"loaded", id} / {type:"error", id}
 //          {type:"status", id, t, d, playing}  video position/duration in ms, on changes and every second
+//          {type:"caps", hevc, vp9, av1}       codecs beyond H.264 this device can decode
 //
 // Open index.html?debug in desktop Chrome to test without a Chromecast:
 //   castpic.handle({type:"load", id:1, url:"https://picsum.photos/1920/1280", hiUrl:"https://picsum.photos/3840/2560"})
@@ -73,6 +76,18 @@
       case 'seek':
         if (video && msg.id === shownId) video.currentTime = msg.t / 1000;
         break;
+      case 'hello':
+        reply({ type: 'caps', ...videoCaps() });
+        break;
+      case 'progress':
+        // The phone is converting this video into something the TV can decode.
+        if (msg.id === pendingId) {
+          clearTimeout(progressTimer);
+          progress.classList.remove('indeterminate');
+          progress.classList.add('visible');
+          setProgress(Math.max(0, Math.min(1, msg.p)));
+        }
+        break;
       case 'view':
         if (msg.id === pendingId) {
           target.s = Math.max(1, msg.scale);
@@ -83,6 +98,23 @@
         }
         break;
     }
+  }
+
+  // Which video codecs beyond H.264 this device can decode. Older Chromecasts can't do HEVC,
+  // which Pixel and many other phones record in, so the phone converts those first.
+  function videoCaps() {
+    const ctx = typeof cast !== 'undefined' && cast.framework && cast.framework.CastReceiverContext.getInstance();
+    const can = (mime, codecs) => {
+      try {
+        if (ctx && ctx.canDisplayType) return ctx.canDisplayType(mime, codecs);
+      } catch (e) { /* fall through to the browser's answer */ }
+      return document.createElement('video').canPlayType(`${mime}; codecs="${codecs}"`) !== '';
+    };
+    return {
+      hevc: can('video/mp4', 'hvc1.1.6.L120.90'),
+      vp9: can('video/webm', 'vp9'),
+      av1: can('video/mp4', 'av01.0.05M.08'),
+    };
   }
 
   // ---- Loading indicator -------------------------------------------------

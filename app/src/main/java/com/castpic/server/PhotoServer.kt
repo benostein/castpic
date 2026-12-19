@@ -1,6 +1,7 @@
 package com.castpic.server
 
 import android.content.Context
+import android.content.res.AssetFileDescriptor
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
@@ -10,12 +11,14 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import android.util.LruCache
 import com.castpic.gallery.Photo
 import fi.iki.elonen.NanoHTTPD
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -54,6 +57,8 @@ class PhotoServer(context: Context) {
      * shared items aren't in MediaStore, so their URIs can't be rebuilt from the id.
      */
     private val allowed = LinkedHashMap<Long, Photo>()
+    /** Converted copies of videos the TV can't decode, served in place of the originals. */
+    private val converted = ConcurrentHashMap<Long, File>()
     /** Ids the TV has actually requested, so we can tell "blocked" apart from "failed". */
     private val requested = ConcurrentHashMap.newKeySet<Long>()
     /** Encodes in progress, so concurrent requests for one photo share the work. */
@@ -81,6 +86,7 @@ class PhotoServer(context: Context) {
         httpd = null
         synchronized(allowed) { allowed.clear() }
         requested.clear()
+        converted.clear()
     }
 
     /** Lets the TV fetch these items (the one being shown plus neighbours to preload). */
@@ -94,6 +100,11 @@ class PhotoServer(context: Context) {
     private fun isVideo(id: Long): Boolean? = allowedItem(id)?.isVideo
 
     fun wasRequested(photoId: Long) = photoId in requested
+
+    /** Serve [file] (an H.264 conversion) instead of video [id]'s original. */
+    fun useConverted(id: Long, file: File) {
+        converted[id] = file
+    }
 
     /** URL the Chromecast can fetch, or null if the server isn't running or there's no LAN. */
     fun urlFor(photoId: Long, size: PhotoSize = PhotoSize.Standard): String? {
@@ -238,14 +249,19 @@ class PhotoServer(context: Context) {
         /** Streams the original file. The TV asks for byte ranges as it plays and seeks. */
         private fun serveVideo(id: Long, rangeHeader: String?): Response {
             val uri = allowedItem(id)?.uri ?: return forbidden()
+            val file = converted[id]
             val afd = try {
-                context.contentResolver.openAssetFileDescriptor(uri, "r")
+                if (file != null) {
+                    AssetFileDescriptor(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY), 0, file.length())
+                } else {
+                    context.contentResolver.openAssetFileDescriptor(uri, "r")
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "Couldn't open video $id", e)
                 null
             } ?: return notFound()
             val length = afd.length.takeIf { it >= 0 } ?: afd.parcelFileDescriptor.statSize
-            val mime = context.contentResolver.getType(uri) ?: "video/mp4"
+            val mime = if (file != null) "video/mp4" else context.contentResolver.getType(uri) ?: "video/mp4"
             val range = HttpRange.parse(rangeHeader, length)
             val stream = afd.createInputStream() // closes afd when NanoHTTPD closes the response
             return try {

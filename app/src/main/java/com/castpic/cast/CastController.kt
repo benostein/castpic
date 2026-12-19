@@ -23,9 +23,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import kotlin.coroutines.resume
 
@@ -43,6 +45,7 @@ class CastController private constructor(context: Context) {
     private val app = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val server = PhotoServer(app)
+    private val transcoder = TvTranscoder(app)
     private val castContext: CastContext? = try {
         @Suppress("DEPRECATION")
         CastContext.getSharedInstance(app)
@@ -82,6 +85,10 @@ class CastController private constructor(context: Context) {
     private var lastView: ViewUpdate? = null
     private var useChunks = false
     private var chunkJob: Job? = null
+    /** Deciding how to send the current video, and converting it if need be. */
+    private var videoJob: Job? = null
+    /** What the TV can decode, once it has said (in reply to hello). */
+    private val tvCodecs = MutableStateFlow<TvCodecs?>(null)
 
     /** Latest view; the collector below sends at most ~30 per second and always the newest. */
     private val pendingView = MutableStateFlow<ViewUpdate?>(null)
@@ -180,6 +187,7 @@ class CastController private constructor(context: Context) {
         val req = current ?: return
         if (!isCasting) return
         chunkJob?.cancel()
+        videoJob?.cancel()
         server.allow(listOf(req.item) + req.neighbours)
         if (useChunks) {
             // A video's still frame goes the same way; the video itself is too big.
@@ -196,13 +204,56 @@ class CastController private constructor(context: Context) {
             return
         }
         if (req.item.isVideo && _remoteVideo.value?.failed != true) {
-            send(Protocol.video(req.id, videoUrl, url, req.dir))
+            videoJob = scope.launch { sendVideo(req, url, hiUrl, videoUrl) }
             return
         }
         // Photos, and still frames of videos the TV couldn't play. Only photos are preloaded.
         val preload = req.neighbours.filterNot { it.isVideo }.mapNotNull { server.urlFor(it.id) }
         send(Protocol.load(req.id, url, hiUrl, preload, req.dir))
         lastView?.let { send(Protocol.view(it.id, it.viewport)) }
+    }
+
+    /**
+     * Sends the original if the TV can decode it. Otherwise shows its still frame with a progress
+     * line while the phone converts it to H.264 (or reuses an earlier conversion), then sends that.
+     */
+    private suspend fun sendVideo(req: LoadRequest, posterUrl: String, hiUrl: String, videoUrl: String) {
+        val codecs = withTimeoutOrNull(CODECS_WAIT_MS) { tvCodecs.filterNotNull().first() } ?: TvCodecs.H264_ONLY
+        if (codecs.canPlay(transcoder.videoMime(req.item))) {
+            send(Protocol.video(req.id, videoUrl, posterUrl, req.dir))
+            return
+        }
+        val cached = transcoder.cached(req.item)
+        val file = cached ?: run {
+            Log.i(TAG, "TV can't decode video ${req.id}; converting it")
+            send(Protocol.load(req.id, posterUrl, hiUrl, emptyList(), req.dir))
+            updateVideo(req.id) { it.copy(preparing = 0f) }
+            var shown = -1
+            transcoder.convert(req.item) { p ->
+                updateVideo(req.id) { it.copy(preparing = p) }
+                val percent = (p * 100).toInt()
+                if (percent != shown) {
+                    shown = percent
+                    send(Protocol.progress(req.id, p))
+                }
+            }
+        }
+        if (current?.id != req.id) return
+        if (file == null) {
+            // The still frame is already on the TV; say why on the phone.
+            updateVideo(req.id) { it.copy(preparing = null) }
+            markVideoFailed(req.id)
+            return
+        }
+        server.useConverted(req.id, file)
+        updateVideo(req.id) { it.copy(preparing = null) }
+        // After converting, the still is already up, so swap in place rather than slide again.
+        send(Protocol.video(req.id, videoUrl, posterUrl, if (cached != null) req.dir else 0))
+    }
+
+    private inline fun updateVideo(id: Long, change: (RemoteVideo) -> RemoteVideo) {
+        val state = _remoteVideo.value?.takeIf { it.id == id } ?: return
+        _remoteVideo.value = change(state)
     }
 
     private fun markVideoFailed(id: Long) {
@@ -274,6 +325,11 @@ class CastController private constructor(context: Context) {
                 }
             }
             "loaded" -> Log.d(TAG, "Receiver showing $id")
+            "caps" -> tvCodecs.value = TvCodecs(
+                hevc = json.optBoolean("hevc"),
+                vp9 = json.optBoolean("vp9"),
+                av1 = json.optBoolean("av1"),
+            ).also { Log.i(TAG, "TV decodes $it") }
             "status" -> {
                 val state = _remoteVideo.value?.takeIf { it.id == id && !it.failed } ?: return
                 _remoteVideo.value = state.copy(
@@ -300,11 +356,14 @@ class CastController private constructor(context: Context) {
         } catch (e: Exception) {
             Log.w(TAG, "Couldn't register message callback", e)
         }
+        send(Protocol.hello())
         sendCurrent()
     }
 
     private fun detach() {
         chunkJob?.cancel()
+        videoJob?.cancel()
+        tvCodecs.value = null
         session?.let { s ->
             runCatching { s.removeMessageReceivedCallbacks(Protocol.NAMESPACE) }
             s.removeCastListener(volumeListener)
@@ -336,6 +395,8 @@ class CastController private constructor(context: Context) {
         private const val VIEW_INTERVAL_MS = 33L
         private const val VOLUME_STEP = 0.05
         private const val VOLUME_SETTLE_MS = 1000L
+        /** How long to wait for the TV to say what it can decode before assuming only H.264. */
+        private const val CODECS_WAIT_MS = 1500L
 
         @Volatile private var instance: CastController? = null
 

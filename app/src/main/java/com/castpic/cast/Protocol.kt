@@ -32,6 +32,12 @@ object Protocol {
 
     fun seek(id: Long, positionMs: Long): String = """{"type":"seek","id":$id,"t":$positionMs}"""
 
+    /** Asks the receiver which video codecs it can decode; it replies with `caps`. */
+    fun hello(): String = """{"type":"hello"}"""
+
+    /** Conversion progress for video [id], 0 to 1, shown as a line on the TV. */
+    fun progress(id: Long, fraction: Float): String = """{"type":"progress","id":$id,"p":$fraction}"""
+
     fun view(id: Long, v: Viewport): String =
         """{"type":"view","id":$id,"scale":${v.scale},"cx":${v.cx},"cy":${v.cy}}"""
 

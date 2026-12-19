@@ -247,7 +247,11 @@ private class RemotePlayback(
 ) : VideoPlayback {
     override val playing get() = state?.playing == true
     override val durationMs get() = state?.durationMs ?: 0L
-    override val problem get() = if (state?.failed == true) "The TV can't play this video, so it's showing a still" else null
+    override val problem get() = when {
+        state?.preparing != null -> "Getting this ready for the TV… ${(state.preparing * 100).toInt()}%"
+        state?.failed == true -> "The TV can't play this video, so it's showing a still"
+        else -> null
+    }
     override fun positionMs() = state?.positionAt(SystemClock.elapsedRealtime()) ?: 0L
 
     // A video that has ended starts again from the top when played.
