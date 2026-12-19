@@ -133,7 +133,7 @@
     return `
       <div class="screen gallery">
         <div class="gallery-scroll" style="transform:translateY(${-scrollY}px)">${body}</div>
-        <div class="topbar">${statusBar(status)}<div class="album">Photos ${icon('dropDown', 24, '#fff')}</div></div>
+        <div class="topbar">${statusBar(status)}<div class="album">Photos ${icon('dropDown', 24, '#fff')}</div><div class="about">${icon('info', 24, '#fff')}</div></div>
         <div class="scroller"></div>
         ${onTv ? castBar(tvPhoto, tvPhoto.video ? 'Playing on TV' : 'Showing on TV') : `<div class="castfab">${icon('cast', 24, '#fff')}</div>`}
         ${navPill()}

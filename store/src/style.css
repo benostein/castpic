@@ -87,6 +87,7 @@ body { font-family: "Google Sans", sans-serif; -webkit-font-smoothing: antialias
 .gallery-scroll { position: absolute; left: 0; right: 0; top: 104px; }
 .topbar { position: absolute; left: 0; right: 0; top: 0; height: 104px; z-index: 2; background: linear-gradient(#000 0%, rgba(0, 0, 0, 0.85) 70%, transparent); }
 .album { position: absolute; left: 16px; top: 52px; display: flex; align-items: center; gap: 2px; font-size: 22px; font-weight: 600; }
+.about { position: absolute; right: 16px; top: 52px; height: 30px; display: flex; align-items: center; }
 .month { padding: 20px 16px 10px; font-size: 16px; font-weight: 600; }
 .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
 .cell { position: relative; aspect-ratio: 1; background: #1A1A1A; }

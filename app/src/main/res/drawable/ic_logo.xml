@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- CastPic "Sunframe": a window held over the sun; only the part inside is lit. Symbol from receiver/logo.svg, shrunk to fit launcher masks. -->
+<!-- CastPic "Sunframe": a window held over the sun; only the part inside is lit. Same as receiver/logo.svg (the TV splash). Not used under launcher masks, so the symbol stays full size. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
     <path android:fillColor="#FFED1849" android:pathData="M24,0 H84 a24,24 0 0 1 24,24 V84 a24,24 0 0 1 -24,24 H24 a24,24 0 0 1 -24,-24 V24 a24,24 0 0 1 24,-24 Z" />
-    <group android:translateX="40.05" android:translateY="40.29" android:scaleX="0.7712" android:scaleY="0.7712">
+    <group android:translateX="34.12" android:translateY="31.50" android:scaleX="1.18" android:scaleY="1.18">
         <path android:fillColor="#FFF68BA4" android:pathData="M-14.00,30.00 a16,16 0 1 0 32,0 a16,16 0 1 0 -32,0 Z" />
         <path android:fillColor="#FFFFFFFF" android:pathData="M18.00,30.00 L17.98,30.84 L17.91,31.67 L17.87,32.00 L0.00,32.00 L0.00,14.13 L0.33,14.09 L1.16,14.02 L2.00,14.00 L2.84,14.02 L3.67,14.09 L4.50,14.20 L5.33,14.35 L6.14,14.55 L6.94,14.78 L7.73,15.06 L8.51,15.38 L9.26,15.74 L10.00,16.14 L10.71,16.58 L11.40,17.06 L12.07,17.57 L12.71,18.11 L13.31,18.69 L13.89,19.29 L14.43,19.93 L14.94,20.60 L15.42,21.29 L15.86,22.00 L16.26,22.74 L16.62,23.49 L16.94,24.27 L17.22,25.06 L17.45,25.86 L17.65,26.67 L17.80,27.50 L17.91,28.33 L17.98,29.16 Z" />
         <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="6" android:pathData="M5.40,0 H34.60 A5.40,5.40 0 0 1 40,5.40 V26.60 A5.40,5.40 0 0 1 34.60,32 H5.40 A5.40,5.40 0 0 1 0,26.60 V5.40 A5.40,5.40 0 0 1 5.40,0 Z" />

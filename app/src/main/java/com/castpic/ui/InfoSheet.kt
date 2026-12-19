@@ -8,6 +8,8 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -89,7 +92,13 @@ fun InfoSheet(photo: Photo, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun InfoRow(@DrawableRes icon: Int, title: String, subtitle: String?, onClick: (() -> Unit)? = null) {
+internal fun InfoRow(@DrawableRes icon: Int, title: String, subtitle: String?, onClick: (() -> Unit)? = null) {
+    InfoRow(painterResource(icon), title, subtitle, onClick)
+}
+
+/** A sheet row: icon, title and optional grey subtitle. Tappable when [onClick] is set. No icon keeps the indent. */
+@Composable
+internal fun InfoRow(icon: Painter?, title: String, subtitle: String?, onClick: (() -> Unit)? = null) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -98,7 +107,7 @@ private fun InfoRow(@DrawableRes icon: Int, title: String, subtitle: String?, on
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 8.dp, vertical = 12.dp),
     ) {
-        Icon(painterResource(icon), contentDescription = null, tint = Color.White)
+        if (icon != null) Icon(icon, contentDescription = null, tint = Color.White) else Spacer(Modifier.size(24.dp))
         Column(Modifier.weight(1f).padding(start = 20.dp)) {
             Text(
                 title,

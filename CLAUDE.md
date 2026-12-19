@@ -37,4 +37,6 @@ Flow when casting:
 
 `store/` builds the Play Store screenshots and feature graphic from HTML mocks of the app (`npm run preview` / `npm run render` inside it; see `store/README.md`). When a visible part of the app UI changes, update the matching mock in `store/src/app-ui.js`.
 
+`privacy/index.html` is the Play Store privacy policy, served by GitHub Pages and linked from the About sheet (`ui/AboutSheet.kt`). If the app starts accessing or sending anything new (permissions, network calls, SDKs), update it, and the Data safety answers in Play Console, to match.
+
 UI lives in `ui/` (gallery grid, viewer using telephoto zoomable + Coil 3, video page, cast bar); `gallery/` wraps MediaStore queries (images and videos, both as `Photo` with `isVideo`) and thumbnails.

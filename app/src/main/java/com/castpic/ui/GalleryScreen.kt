@@ -176,6 +176,11 @@ private fun TopBar(albums: List<Pair<String, Int>>, selected: String?, onSelect:
             .height(TopBarHeight),
     ) {
         AlbumPicker(albums, selected, onSelect, Modifier.align(Alignment.CenterStart).padding(start = 4.dp))
+        var about by remember { mutableStateOf(false) }
+        IconButton(onClick = { about = true }, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) {
+            Icon(painterResource(R.drawable.ic_info), contentDescription = "About CastPic", tint = Color.White)
+        }
+        if (about) AboutSheet(onDismiss = { about = false })
     }
 }
 
