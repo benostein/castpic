@@ -7,6 +7,8 @@ import android.util.Log
 import com.castpic.gallery.Photo
 import com.castpic.server.PhotoServer
 import com.castpic.server.PhotoServer.PhotoSize
+import androidx.mediarouter.media.MediaRouteSelector
+import com.google.android.gms.cast.Cast
 import com.google.android.gms.cast.framework.CastState
 import com.google.android.gms.cast.framework.CastStateListener
 import com.google.android.gms.cast.framework.CastContext
@@ -65,6 +67,16 @@ class CastController private constructor(context: Context) {
     /** Playback on the TV when the item there is a video, else null. */
     val remoteVideo: StateFlow<RemoteVideo?> = _remoteVideo.asStateFlow()
 
+    private val _volume = MutableStateFlow(0f)
+    /** The TV's volume, 0 to 1. */
+    val volume: StateFlow<Float> = _volume.asStateFlow()
+
+    private val volumeListener = object : Cast.Listener() {
+        override fun onVolumeChanged() {
+            session?.let { _volume.value = it.volume.toFloat() }
+        }
+    }
+
     private var session: CastSession? = null
     private var current: LoadRequest? = null
     private var lastView: ViewUpdate? = null
@@ -96,6 +108,9 @@ class CastController private constructor(context: Context) {
     }
 
     val isCasting: Boolean get() = session?.isConnected == true
+
+    /** Which devices can run our receiver, for discovering them with MediaRouter. Null without Cast. */
+    val routeSelector: MediaRouteSelector? get() = castContext?.mergedSelector
 
     /**
      * Show [item] on the TV and let it preload the neighbouring photos. Resets zoom to fit;
@@ -136,14 +151,21 @@ class CastController private constructor(context: Context) {
     /** Steps the TV's volume up or down, e.g. from the phone's volume buttons. */
     fun stepVolume(up: Boolean) {
         val s = session?.takeIf { it.isConnected } ?: return
-        val now = SystemClock.elapsedRealtime()
         // The session's volume lags behind while a change is in flight, so a held button
         // builds on the last value we asked for rather than re-reading a stale one.
-        val from = if (now - volumeChangedAt < VOLUME_SETTLE_MS) volumeTarget else s.volume
-        volumeTarget = (from + if (up) VOLUME_STEP else -VOLUME_STEP).coerceIn(0.0, 1.0)
-        volumeChangedAt = now
+        val recent = SystemClock.elapsedRealtime() - volumeChangedAt < VOLUME_SETTLE_MS
+        val from = if (recent) volumeTarget else s.volume
+        setVolume((from + if (up) VOLUME_STEP else -VOLUME_STEP).toFloat(), unmute = up)
+    }
+
+    /** Sets the TV's volume, 0 to 1. */
+    fun setVolume(level: Float, unmute: Boolean = true) {
+        val s = session?.takeIf { it.isConnected } ?: return
+        volumeTarget = level.toDouble().coerceIn(0.0, 1.0)
+        volumeChangedAt = SystemClock.elapsedRealtime()
+        _volume.value = volumeTarget.toFloat()
         try {
-            if (up && s.isMute) s.setMute(false)
+            if (unmute && s.isMute) s.setMute(false)
             s.setVolume(volumeTarget)
         } catch (e: Exception) {
             Log.w(TAG, "Couldn't change the TV's volume", e)
@@ -268,6 +290,9 @@ class CastController private constructor(context: Context) {
         session = s
         _deviceName.value = s.castDevice?.friendlyName ?: "Chromecast"
         server.start()
+        _volume.value = runCatching { s.volume.toFloat() }.getOrDefault(0f)
+        s.removeCastListener(volumeListener) // attach runs again when a session resumes
+        s.addCastListener(volumeListener)
         try {
             s.setMessageReceivedCallbacks(Protocol.NAMESPACE) { _, _, message ->
                 scope.launch { onReceiverMessage(message) }
@@ -280,7 +305,10 @@ class CastController private constructor(context: Context) {
 
     private fun detach() {
         chunkJob?.cancel()
-        session?.let { s -> runCatching { s.removeMessageReceivedCallbacks(Protocol.NAMESPACE) } }
+        session?.let { s ->
+            runCatching { s.removeMessageReceivedCallbacks(Protocol.NAMESPACE) }
+            s.removeCastListener(volumeListener)
+        }
         session = null
         _deviceName.value = null
         _castingPhotoId.value = null

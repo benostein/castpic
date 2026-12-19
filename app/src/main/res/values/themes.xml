@@ -1,5 +1,5 @@
 <resources>
-    <!-- AppCompat (dark) is required by MediaRouteButton and its device picker dialog. -->
+    <!-- AppCompat (dark): the Cast framework expects an AppCompat activity theme. -->
     <style name="Theme.CastPic" parent="Theme.AppCompat.NoActionBar">
         <item name="colorPrimary">#FFED1849</item>
         <item name="colorPrimaryDark">#FF000000</item>
