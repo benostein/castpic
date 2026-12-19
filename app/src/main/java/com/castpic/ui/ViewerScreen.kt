@@ -24,6 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -243,18 +244,24 @@ fun PhotoViewer(
                     .memoryCachePolicy(CachePolicy.READ_ONLY)
                     .build()
             }
-            val flick = rememberFlickToDismissState(
-                dismissThresholdRatio = 0.06f,
-                rotateOnDrag = false,
-                rubberBandingSpec = FlickToDismissState.RubberBandingSpec.Disabled,
-            )
             val isActive = page == pagerState.settledPage
+            // Only the settled page can be flicked away, as only it closes the viewer. A flick on a
+            // page still sliding in (a swipe down straight after a swipe across) used to leave
+            // that page's photo stranded mid-dismissal, drawn shrunk and offset over its
+            // neighbour. A fresh state on each change also drops any drag cut short by the swipe.
+            val flick = key(isActive) {
+                rememberFlickToDismissState(
+                    dismissThresholdRatio = 0.06f,
+                    rotateOnDrag = false,
+                    rubberBandingSpec = FlickToDismissState.RubberBandingSpec.Disabled,
+                )
+            }
 
             if (isActive) {
                 LaunchedEffect(flick) {
                     activeFlick = flick
                     snapshotFlow { flick.gestureState }.collect { state ->
-                        if (state is GestureState.Dismissing) {
+                        if (state is GestureState.Dismissing || state is GestureState.Dismissed) {
                             val c = containerNow
                             close(fitRect(photo.aspectRatio, c).scaleAround(c.center, dragScale(flick.offsetFraction), flick.offset))
                         }
@@ -299,7 +306,7 @@ fun PhotoViewer(
 
             FlickToDismiss(
                 state = flick,
-                enabled = (zoomState.zoomableState.zoomFraction ?: 0f) < 0.01f,
+                enabled = isActive && (zoomState.zoomableState.zoomFraction ?: 0f) < 0.01f,
             ) {
                 ZoomableAsyncImage(
                     model = request,

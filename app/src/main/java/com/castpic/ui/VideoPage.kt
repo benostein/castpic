@@ -114,7 +114,7 @@ fun VideoPage(
     val tap by rememberUpdatedState(onTap)
 
     Box(Modifier.fillMaxSize()) {
-        FlickToDismiss(state = flick) {
+        FlickToDismiss(state = flick, enabled = active) {
             Box(
                 Modifier
                     .fillMaxSize()
