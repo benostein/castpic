@@ -28,13 +28,19 @@ Output PNGs are opaque RGB, which is what Play wants.
 
 In headlines, `*words in asterisks*` get the highlight colour and `\n` forces a line break.
 
-Per slide, `statusBar: true` shows the phone's clock and icons (off by default), and the Wi-Fi slide takes its labels from `chips`. Photos shown full-screen on a TV should be 16:9, or the TV shows black bars just like the real receiver would. The feature graphic and Play icon use `src/logo.svg`: the receiver logo, square, with the symbol scaled up because no launcher mask crops it. Play rounds the icon's corners itself; the feature graphic rounds them in CSS. Scenes can turn the phone sideways with `landscape: true` (see the video slide).
+Other things worth knowing:
+
+- `statusBar: true` on a slide shows the phone's clock and icons. It's off by default.
+- Slides with chips (no ads, Wi-Fi) take their labels from `chips`.
+- Photos shown full-screen on a TV should be 16:9, or the TV shows black bars, just like the real receiver would.
+- Scenes can turn the phone sideways with `landscape: true`. The video slide does this.
+- The feature graphic and Play icon use `src/logo.svg`. It's the receiver logo made square, with the symbol scaled up because no launcher mask crops it. Play rounds the icon's corners itself, and the feature graphic rounds them in CSS.
 
 A new slide is a new entry in `slides`. It can reuse an existing `scene` with a different photo or copy, or point at a new scene added to `src/scenes.js`.
 
 ## Photos
 
-Demo photos are from Unsplash via Picsum (free for commercial use, credits in `photos/CREDITS.csv`). To use your own, drop them in `photos/` and reference them in `config.js` > `photos` with their pixel size (`w`, `h`): the zoom maths needs the aspect ratio. Avoid recognisable people unless you have their permission.
+Demo photos are from Unsplash via Picsum (free for commercial use, credits in `photos/CREDITS.csv`). To use your own, drop them in `photos/` and reference them in `config.js` > `photos` with their pixel size (`w`, `h`). The zoom maths needs the aspect ratio. Avoid recognisable people unless you have their permission.
 
 ## Keeping it honest
 
