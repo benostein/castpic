@@ -27,8 +27,7 @@
   const SHOW_PROGRESS_MS = 400;  // only show the loading line if a photo takes longer than this
   const TRANSITION_MS = 650;
   const STATUS_MS = 1000;        // how often a playing video reports its position
-  const VIDEO_PLANE_LAG_S = 0.5;       // how long old Chromecasts take to show video once playing
-  const FIRST_FRAME_TIMEOUT_MS = 2000; // unmute by then even if playback stalls
+  const FADE_IN_MS = 550;        // backstop for the layer's 450ms opacity fade (style.css)
 
   const layers = ['a', 'b'].map((id) => ({ el: document.getElementById(id), img: null, blobUrl: null, freeTimer: 0 }));
   const splash = document.getElementById('splash');
@@ -67,10 +66,10 @@
         loadVideo(msg.id, msg.url, { poster: msg.poster, dir: msg.dir || 0 });
         break;
       case 'play':
-        if (video && msg.id === shownId) video.play().catch(() => sendStatus(video, msg.id));
+        if (video && msg.id === shownId) { video.autoplayPending = false; video.play().catch(() => sendStatus(video, msg.id)); }
         break;
       case 'pause':
-        if (video && msg.id === shownId) video.pause();
+        if (video && msg.id === shownId) { video.autoplayPending = false; video.pause(); }
         break;
       case 'seek':
         if (video && msg.id === shownId) video.currentTime = msg.t / 1000;
@@ -155,13 +154,15 @@
       video = v;
       watch(v, id);
       reply({ type: 'loaded', id });
-      // Muted until a frame is actually on screen: the Chromecast starts audio well before
-      // its video plane shows anything, so sound would play over a still or a black box.
-      v.muted = true;
-      v.play()
-        .then(() => firstFramePresented(v))
-        .then(() => { if (video === v) v.muted = false; })
-        .catch((err) => { console.warn('Autoplay refused', err); v.muted = false; sendStatus(v, id); });
+      // Start once the fade-in has finished, with the still frame (poster) showing. Playing
+      // from the first moment meant sound over a layer that was still mostly transparent.
+      // (Muting until the picture showed instead cut off the start of the audio.)
+      v.autoplayPending = true;
+      afterFadeIn(incomingLayerOf(v), () => {
+        if (video !== v || !v.autoplayPending) return;
+        v.autoplayPending = false;
+        v.play().catch((err) => { console.warn('Autoplay refused', err); sendStatus(v, id); });
+      });
     };
     const failed = () => {
       v.removeEventListener('loadeddata', ready);
@@ -176,21 +177,18 @@
     v.src = src;
   }
 
-  // Resolves once the video's picture should be on screen. Where requestVideoFrameCallback
-  // works it says so exactly. Older Chromecasts draw video on a hardware plane and never fire
-  // it (nor count decoded frames), so there we go by playback time: the plane is up after
-  // roughly VIDEO_PLANE_LAG_S of play. A stall can't keep it silent past the timeout.
-  function firstFramePresented(v) {
-    return new Promise((resolve) => {
-      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => resolve());
-      const onTime = () => {
-        if (v.currentTime < VIDEO_PLANE_LAG_S) return;
-        v.removeEventListener('timeupdate', onTime);
-        resolve();
-      };
-      v.addEventListener('timeupdate', onTime);
-      setTimeout(resolve, FIRST_FRAME_TIMEOUT_MS);
-    });
+  // The layer holding el (videos are always the front layer once swapped in).
+  function incomingLayerOf(el) {
+    return layers.find((l) => l.img === el);
+  }
+
+  // Calls fn when the layer's opacity transition ends, or after FADE_IN_MS if no event comes.
+  function afterFadeIn(layer, fn) {
+    let done = false;
+    const finish = () => { if (done) return; done = true; layer.el.removeEventListener('transitionend', onEnd); fn(); };
+    const onEnd = (e) => { if (e.target === layer.el && e.propertyName === 'opacity') finish(); };
+    layer.el.addEventListener('transitionend', onEnd);
+    setTimeout(finish, FADE_IN_MS);
   }
 
   // Report position to the phone on every change, and once a second while playing.
