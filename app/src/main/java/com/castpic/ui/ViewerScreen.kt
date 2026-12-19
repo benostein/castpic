@@ -64,6 +64,8 @@ import me.saket.telephoto.flick.FlickToDismissState.GestureState
 import me.saket.telephoto.flick.rememberFlickToDismissState
 import me.saket.telephoto.zoomable.DoubleClickToZoomListener
 import me.saket.telephoto.zoomable.ZoomSpec
+import androidx.compose.ui.geometry.Offset
+import me.saket.telephoto.zoomable.ZoomableState
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 import me.saket.telephoto.zoomable.rememberZoomableImageState
 import me.saket.telephoto.zoomable.rememberZoomableState
@@ -296,8 +298,7 @@ fun PhotoViewer(
                     contentDescription = null,
                     state = zoomState,
                     onClick = { chromeVisible = !chromeVisible },
-                    // Default goes straight to max zoom (10x); Google Photos-like 2.5x feels right.
-                    onDoubleClick = DoubleClickToZoomListener.cycle(maxZoomFactor = 2.5f),
+                    onDoubleClick = ZoomRelativeToFit,
                     modifier = Modifier
                         .fillMaxSize()
                         .onSizeChanged { size = it }
@@ -387,4 +388,26 @@ private fun TransitionImage(request: ImageRequest, from: Rect?, to: Rect, progre
             }
             .graphicsLayer { alpha = if (from == null) progress() else 1f },
     )
+}
+
+/**
+ * Double-tap zooms to [FACTOR]x of fit-to-screen, or back out if already zoomed.
+ *
+ * Not telephoto's cycle(maxZoomFactor): that factor is relative to the image's own pixels, so
+ * a 50MP photo (fitted at ~0.13x) zoomed in far further than a small one, and an image already
+ * shown above that size didn't zoom at all.
+ */
+private object ZoomRelativeToFit : DoubleClickToZoomListener {
+    private const val FACTOR = 2.5f
+
+    override suspend fun onDoubleClick(state: ZoomableState, centroid: Offset) {
+        val transformation = state.contentTransformation
+        if (!transformation.isSpecified) return
+        if ((state.zoomFraction ?: 0f) > 0.01f) {
+            state.resetZoom()
+            return
+        }
+        val fit = transformation.scaleMetadata.initialScale
+        state.zoomTo(zoomFactor = maxOf(fit.scaleX, fit.scaleY) * FACTOR, centroid = centroid)
+    }
 }
