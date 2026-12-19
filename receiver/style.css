@@ -71,14 +71,9 @@ html, body {
   transform: scale(0.96);
 }
 
-#splash.hidden .logo {
-  animation: none;
-}
-
 #splash .logo {
   width: 160px;
   height: 160px;
-  animation: breathe 3.2s ease-in-out infinite;
 }
 
 #splash .title {
@@ -92,11 +87,6 @@ html, body {
   margin-top: 10px;
   font-size: 26px;
   color: #8f8f8f;
-}
-
-@keyframes breathe {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.04); }
 }
 
 /* Thin line along the bottom while a photo is on its way. Hidden for quick loads. */

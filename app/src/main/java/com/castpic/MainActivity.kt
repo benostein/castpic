@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -53,6 +54,20 @@ class MainActivity : AppCompatActivity() {
         setContent {
             CastPicTheme { CastPicApp(cast) }
         }
+    }
+
+    // While casting, the volume buttons control the TV, as in Google Photos. Android doesn't
+    // route them there itself for a custom receiver session.
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val up = when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> true
+            KeyEvent.KEYCODE_VOLUME_DOWN -> false
+            else -> return super.dispatchKeyEvent(event)
+        }
+        val cast = CastController.get(this)
+        if (!cast.isCasting) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN) cast.stepVolume(up)
+        return true
     }
 }
 
@@ -122,7 +137,6 @@ private fun CastPicApp(cast: CastController, vm: GalleryViewModel = viewModel())
             gridState = gridState,
             onOpen = { viewerPhotoId = it },
             onOpenCasting = { castingPhoto?.let { viewerPhotoId = it.id } },
-            onStopCasting = cast::stop,
         )
 
         // Leaves composition on close, so each open starts fresh (with its open animation).

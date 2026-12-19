@@ -130,6 +130,26 @@ class CastController private constructor(context: Context) {
         castContext?.sessionManager?.endCurrentSession(true)
     }
 
+    private var volumeTarget = 0.0
+    private var volumeChangedAt = 0L
+
+    /** Steps the TV's volume up or down, e.g. from the phone's volume buttons. */
+    fun stepVolume(up: Boolean) {
+        val s = session?.takeIf { it.isConnected } ?: return
+        val now = SystemClock.elapsedRealtime()
+        // The session's volume lags behind while a change is in flight, so a held button
+        // builds on the last value we asked for rather than re-reading a stale one.
+        val from = if (now - volumeChangedAt < VOLUME_SETTLE_MS) volumeTarget else s.volume
+        volumeTarget = (from + if (up) VOLUME_STEP else -VOLUME_STEP).coerceIn(0.0, 1.0)
+        volumeChangedAt = now
+        try {
+            if (up && s.isMute) s.setMute(false)
+            s.setVolume(volumeTarget)
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't change the TV's volume", e)
+        }
+    }
+
     fun updateView(photoId: Long, viewport: Viewport) {
         pendingView.value = ViewUpdate(photoId, viewport)
     }
@@ -286,6 +306,8 @@ class CastController private constructor(context: Context) {
     companion object {
         private const val TAG = "CastController"
         private const val VIEW_INTERVAL_MS = 33L
+        private const val VOLUME_STEP = 0.05
+        private const val VOLUME_SETTLE_MS = 1000L
 
         @Volatile private var instance: CastController? = null
 

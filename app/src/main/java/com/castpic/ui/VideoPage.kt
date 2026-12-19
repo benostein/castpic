@@ -120,7 +120,7 @@ fun VideoPage(
                 }
             }
         }
-        (local ?: remote)?.let { VideoControls(it, controlsVisible) }
+        (local ?: remote)?.let { VideoControls(it, controlsVisible, fade = { flickFade(flick.offsetFraction) }) }
     }
 }
 
@@ -229,7 +229,7 @@ private class RemotePlayback(
 }
 
 @Composable
-private fun VideoControls(playback: VideoPlayback, visible: Boolean) {
+private fun VideoControls(playback: VideoPlayback, visible: Boolean, fade: () -> Float) {
     val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(150), label = "videoControls")
     var position by remember { mutableLongStateOf(playback.positionMs()) }
     // While dragging the scrubber: where it is, as a fraction of the video.
@@ -245,7 +245,8 @@ private fun VideoControls(playback: VideoPlayback, visible: Boolean) {
 
     val duration = playback.durationMs
     val problem = playback.problem
-    Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
+    // They sit outside the drag-to-dismiss, so they fade out as it starts rather than stay put.
+    Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha * fade() }) {
         if (problem == null) {
             IconButton(
                 onClick = playback::togglePlay,

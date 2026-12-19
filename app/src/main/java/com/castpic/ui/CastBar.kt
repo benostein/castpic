@@ -34,7 +34,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -42,13 +41,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.mediarouter.app.MediaRouteButton
 import coil3.compose.AsyncImage
 import com.castpic.R
 import com.castpic.gallery.MediaThumb
 import com.castpic.gallery.Photo
-import com.google.android.gms.cast.framework.CastButtonFactory
 import com.google.android.gms.cast.framework.CastState
 
 /** Total height the bar needs at the bottom of the screen (bar + margins), excluding the nav bar. */
@@ -60,7 +56,7 @@ private val BarHeight = 64.dp
 /**
  * One control for casting. Disconnected: a rounded-square button that opens the Cast device
  * picker. Connected: it springs out to a full-width bar showing what's on the TV, with a
- * button to stop. Pulses while connecting.
+ * button that opens the Cast controls (TV volume, stop casting). Pulses while connecting.
  */
 @Composable
 fun CastBar(
@@ -68,17 +64,12 @@ fun CastBar(
     deviceName: String?,
     photo: Photo?,
     onOpenPhoto: () -> Unit,
-    onStop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val connected = deviceName != null
     // Keep showing the last name while the bar collapses.
     val lastName = remember { mutableStateOf("") }
     if (deviceName != null) lastName.value = deviceName
-
-    // The system's Cast device picker belongs to MediaRouteButton; we keep an invisible one
-    // and click it from our own button.
-    val routeButton = remember { mutableStateOf<MediaRouteButton?>(null) }
 
     BoxWithConstraints(modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp)) {
         val fullWidth = maxWidth.coerceAtMost(480.dp)
@@ -115,22 +106,13 @@ fun CastBar(
             modifier = Modifier.align(Alignment.BottomEnd).size(width, height),
         ) {
             Box {
-                AndroidView(
-                    factory = { ctx ->
-                        MediaRouteButton(ctx).also {
-                            CastButtonFactory.setUpMediaRouteButton(ctx, it)
-                            it.setAlwaysVisible(true)
-                            routeButton.value = it
-                        }
-                    },
-                    modifier = Modifier.size(1.dp).alpha(0f),
-                )
+                val openCastDialog = rememberCastDialog()
                 if (iconAlpha > 0f) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .fillMaxSize()
-                            .clickable(enabled = !connected) { routeButton.value?.performClick() },
+                            .clickable(enabled = !connected) { openCastDialog() },
                     ) {
                         Icon(
                             painterResource(R.drawable.ic_cast),
@@ -191,8 +173,8 @@ fun CastBar(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        IconButton(onClick = onStop, enabled = connected) {
-                            Icon(Icons.Filled.Close, contentDescription = "Stop casting", tint = Color.White)
+                        IconButton(onClick = openCastDialog, enabled = connected) {
+                            Icon(Icons.Filled.Close, contentDescription = "Cast options", tint = Color.White)
                         }
                     }
                 }

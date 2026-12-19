@@ -29,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -39,6 +40,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -47,6 +49,7 @@ import coil3.compose.AsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.size.Precision
+import com.castpic.R
 import com.castpic.cast.CastController
 import com.castpic.cast.ViewportMapper
 import com.castpic.gallery.Photo
@@ -73,6 +76,9 @@ private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
 private val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 /** How much the photo shrinks while being dragged down, like Google Photos. */
+/** Chrome (back button, video controls) fades out quickly once a dismiss drag starts. */
+internal fun flickFade(offsetFraction: Float) = (1f - abs(offsetFraction) * 5f).coerceIn(0f, 1f)
+
 internal fun dragScale(offsetFraction: Float) = 1f - 0.3f * min(1f, abs(offsetFraction) * 1.6f)
 
 private fun backdropAlpha(dragFraction: Float) = 1f - min(1f, abs(dragFraction) * 2.5f)
@@ -309,18 +315,23 @@ fun PhotoViewer(
         }
 
         val chromeBase by animateFloatAsState(if (chromeVisible && phase == Phase.Open) 1f else 0f, tween(150), label = "chrome")
-        IconButton(
-            onClick = { close() },
-            enabled = chromeVisible && phase == Phase.Open,
-            modifier = Modifier
-                .statusBarsPadding()
-                .padding(8.dp)
-                .graphicsLayer {
-                    alpha = chromeBase * (1f - abs(activeFlick?.offsetFraction ?: 0f) * 5f).coerceIn(0f, 1f)
-                }
-                .background(Color.Black.copy(alpha = 0.35f), CircleShape),
-        ) {
+        val chromeEnabled = chromeVisible && phase == Phase.Open
+        val chromeModifier = Modifier
+            .statusBarsPadding()
+            .padding(8.dp)
+            .graphicsLayer { alpha = chromeBase * flickFade(activeFlick?.offsetFraction ?: 0f) }
+            .background(Color.Black.copy(alpha = 0.35f), CircleShape)
+        IconButton(onClick = { close() }, enabled = chromeEnabled, modifier = chromeModifier) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+        }
+        // Device picker, or once connected, the TV's volume and "Stop casting".
+        val openCastDialog = rememberCastDialog()
+        IconButton(onClick = openCastDialog, enabled = chromeEnabled, modifier = Modifier.align(Alignment.TopEnd).then(chromeModifier)) {
+            Icon(
+                painterResource(if (castingTo != null) R.drawable.ic_cast_connected else R.drawable.ic_cast),
+                contentDescription = if (castingTo != null) "Casting to $castingTo" else "Cast to TV",
+                tint = Color.White,
+            )
         }
     }
 }

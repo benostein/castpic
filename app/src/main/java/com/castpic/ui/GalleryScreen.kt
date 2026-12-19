@@ -88,7 +88,6 @@ fun GalleryScreen(
     gridState: LazyGridState,
     onOpen: (photoId: Long) -> Unit,
     onOpenCasting: () -> Unit,
-    onStopCasting: () -> Unit,
 ) {
     val castingPhotoId = castingPhoto?.id
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -159,7 +158,6 @@ fun GalleryScreen(
             deviceName = castingTo,
             photo = castingPhoto,
             onOpenPhoto = onOpenCasting,
-            onStop = onStopCasting,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
