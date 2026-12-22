@@ -15,7 +15,7 @@
   // index.html?slide=readme-zoom&t=0.4   one frame of the README GIF; render.mjs calls window.frame(t)
   const S = window.STORE;
   const R = S.readme;
-  const all = [...S.slides.map((s) => ({ ...s, size: 'phone' })), { ...S.feature, size: 'feature' }, { ...R.banner, size: 'banner' }];
+  const all = [...S.slides.map((s) => ({ ...s, size: 'phone' })), ...S.foldables.map((s) => ({ ...s, fold: true })), { ...S.feature, size: 'feature' }, { ...R.banner, size: 'banner' }];
 
   // "Pinch to zoom.\n*The TV follows.*" -> HTML. Copy is ours, so no escaping beyond & and <.
   const rich = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\*(.+?)\*/g, '<em>$1</em>').replace(/\n/g, '<br>');
@@ -85,6 +85,8 @@
     document.body.innerHTML = `
       <h2>Phone screenshots</h2><p class="hint">Edit config.js and reload. Click a name to see it full size.</p>
       <div class="strip">${all.filter((s) => s.size === 'phone').map(fig).join('')}</div>
+      <h2>Foldable screenshots</h2><p class="hint">Unfolded 1:1 and 4:3, folded outer screen 10:16, as Play asks.</p>
+      <div class="strip">${all.filter((s) => s.fold).map(fig).join('')}</div>
       <h2>Feature graphic</h2><p class="hint">1024 x 500. Keep the important bits away from the edges.</p>
       <div class="strip">${all.filter((s) => s.size === 'feature').map(fig).join('')}</div>
       <h2>Play icon</h2><p class="hint">512 x 512, shown here with the rounded mask Play applies.</p>

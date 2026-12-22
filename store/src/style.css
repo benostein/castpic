@@ -30,6 +30,17 @@ body { font-family: "Google Sans", sans-serif; -webkit-font-smoothing: antialias
 .banner .copy { top: 0; bottom: 0; right: auto; width: 640px; padding: 0 0 0 80px; text-align: left; display: flex; flex-direction: column; justify-content: center; }
 .banner .copy h1 { font-size: 60px; }
 .banner .copy p { margin: 22px 0 0; max-width: 470px; font-size: 21px; }
+.foldSquare .copy, .foldWide .copy, .foldPortrait .copy { top: 64px; }
+.foldSquare .copy h1, .foldWide .copy h1 { font-size: 72px; }
+.foldSquare .copy p, .foldWide .copy p { margin-top: 20px; max-width: 640px; font-size: 25px; }
+.foldPortrait .copy h1 { font-size: 66px; }
+.foldPortrait .copy p { margin-top: 18px; max-width: 560px; font-size: 23px; }
+.foldLandscape .copy { top: 0; bottom: 0; right: auto; width: 470px; padding: 0 0 0 64px; text-align: left; display: flex; flex-direction: column; justify-content: center; }
+.foldLandscape .copy h1 { font-size: 60px; }
+.foldLandscape .copy p { margin: 20px 0 0; max-width: 360px; font-size: 22px; }
+.chip.big { gap: 10px; padding: 15px 22px 15px 17px; font-size: 21px; }
+.foldTall .copy h1 { font-size: 54px; }
+.foldTall .copy p { font-size: 19px; }
 .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 30px; font-size: 28px; font-weight: 600; letter-spacing: -0.01em; }
 .brand img { width: 52px; height: 52px; border-radius: 22.2%; } /* same corner as receiver/logo.svg (24 of 108) */
 
@@ -55,6 +66,19 @@ body { font-family: "Google Sans", sans-serif; -webkit-font-smoothing: antialias
   border-radius: 50%; background: #050505; box-shadow: inset 0 0 0 1px #1c1c1f;
 }
 .phone.landscape .glass::after { top: 50%; left: 2.1%; width: auto; height: 3.6%; transform: translateY(-50%); }
+.fold { position: relative; background: #0E0E10; box-shadow: inset 0 0 0 1.5px #2C2C30, 0 0 0 1px rgba(0, 0, 0, 0.35); }
+.fold .glass { position: relative; width: 100%; height: 100%; overflow: hidden; background: #000; }
+/* Unfolded: a soft crease down the middle of the screen, and the hinge splitting the frame top and bottom. */
+.fold .crease { position: absolute; top: 0; bottom: 0; left: 50%; width: 3%; transform: translateX(-50%); pointer-events: none; z-index: 20;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05) 30%, rgba(0, 0, 0, 0.24) 50%, rgba(255, 255, 255, 0.06) 70%, transparent); }
+.fold .hinge { position: absolute; left: 50%; width: 3px; height: var(--bezel); margin-left: -1.5px; background: #000; box-shadow: -1px 0 0 #2C2C30, 1px 0 0 #2C2C30; }
+.fold .hinge.top { top: 0; }
+.fold .hinge.bottom { bottom: 0; }
+.fold .cam { position: absolute; top: calc(var(--bezel) * 0.28); right: 16%; width: calc(var(--bezel) * 0.44); aspect-ratio: 1; border-radius: 50%; background: #050505; box-shadow: inset 0 0 0 1px #26262a; }
+/* Folded: the hinge side of the frame catches a little light; punch-hole camera on the outer screen. */
+.fold.folded { background: linear-gradient(90deg, #232327 0, #121215 calc(var(--hinge) * 0.7), #0E0E10 var(--hinge)); }
+.fold.folded .glass::after { content: ""; position: absolute; top: 1.8%; left: 50%; width: 4%; aspect-ratio: 1; transform: translateX(-50%);
+  border-radius: 50%; background: #050505; box-shadow: inset 0 0 0 1px #1c1c1f; }
 .dp { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; }
 .shadow-lg { box-shadow: inset 0 0 0 1.5px #2C2C30, 0 2px 4px rgba(0, 0, 0, 0.2), 0 30px 60px -12px rgba(20, 4, 10, 0.55); }
 
@@ -97,7 +121,8 @@ body { font-family: "Google Sans", sans-serif; -webkit-font-smoothing: antialias
 .ontv-dot { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%; background: #ED1849; display: grid; place-items: center; }
 .scroller { position: absolute; right: 4px; top: 130px; width: 4px; height: 44px; border-radius: 2px; background: rgba(255, 255, 255, 0.5); z-index: 2; }
 
-.castbar { position: absolute; left: 16px; right: 16px; bottom: 40px; height: 64px; z-index: 4; display: flex; align-items: center; padding: 0 4px 0 10px; border-radius: 22px; background: #1F1F1F; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.5); }
+/* CastBar.kt: full width less 16dp each side, capped at 480dp and centred on wider screens. */
+.castbar { position: absolute; left: 0; right: 0; margin: 0 auto; width: min(480px, calc(100% - 32px)); bottom: 40px; height: 64px; z-index: 4; display: flex; align-items: center; padding: 0 4px 0 10px; border-radius: 22px; background: #1F1F1F; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.5); }
 .castbar-thumb { width: 44px; height: 44px; display: grid; place-items: center; }
 .castbar-thumb img { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; }
 .castbar-text { flex: 1; padding: 0 12px; min-width: 0; }
@@ -125,7 +150,8 @@ body { font-family: "Google Sans", sans-serif; -webkit-font-smoothing: antialias
 
 /* Bottom sheets */
 .scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 5; }
-.sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; padding: 0 24px 56px; border-radius: 28px 28px 0 0; background: #1F1F1F; }
+/* ModalBottomSheet: full width on a phone, centred and capped at 640dp (BottomSheetDefaults.SheetMaxWidth) wider up. */
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; max-width: 640px; margin: 0 auto; z-index: 6; padding: 0 24px 56px; border-radius: 28px 28px 0 0; background: #1F1F1F; }
 .handle { width: 32px; height: 4px; margin: 22px auto 22px; border-radius: 2px; background: rgba(255, 255, 255, 0.4); }
 .sheet-title { font-size: 22px; font-weight: 600; margin-bottom: 12px; }
 .sheet .row { display: flex; align-items: center; }

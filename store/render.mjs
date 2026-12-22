@@ -73,10 +73,12 @@ async function settle(page, errors = []) {
 async function renderStore(browser, S) {
   const jobs = [
     ...S.slides.map((s) => ({ id: s.id, size: S.sizes.phone, file: `phone/${s.id}.png` })),
+    ...S.foldables.map((s) => ({ id: s.id, size: S.sizes[s.size], file: `foldable/${s.id}.png` })),
     { id: S.feature.id, size: S.sizes.feature, file: `${S.feature.id}.png` },
     { id: S.icon.id, size: S.sizes.icon, file: `${S.icon.id}.png` },
   ].filter((j) => !args.length || args.some((a) => j.id.includes(a)));
   await mkdir(join(out, 'phone'), { recursive: true });
+  await mkdir(join(out, 'foldable'), { recursive: true });
   for (const j of jobs) {
     const page = await open(browser, j.id, j.size);
     await page.locator('#canvas').screenshot({ path: join(out, j.file) });

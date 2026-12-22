@@ -1,6 +1,7 @@
 // HTML mocks of the CastPic app and the TV receiver, plus phone and TV frames.
 // Screens are laid out in dp at 412 x 915 (a typical phone), using the sizes in app/.../ui/*.kt,
-// then scaled into the phone frame. If the app's UI changes, update the matching function here.
+// then scaled into the phone frame. Screens also take `dp: {w, h}` for other screen sizes (foldables):
+// they reflow the way the Compose layouts do. If the app's UI changes, update the matching function here.
 
 (function () {
   const S = window.STORE;
@@ -53,6 +54,9 @@
   // ---- Devices ----------------------------------------------------------------
 
   const DP_W = 412, DP_H = 915;
+  const PHONE_DP = { w: DP_W, h: DP_H };
+  // Foldable screens in dp, roughly a Galaxy Z Fold: near-square inner screen, tall narrow outer one.
+  const FOLD_DP = { inner: { w: 792, h: 820 }, outer: { w: 368, h: 905 } };
 
   /** A phone of `width` canvas px showing `screen` (HTML laid out at 412 x 915 dp). */
   function phone(screen, { width = 240, cls = '', style = '', landscape = false } = {}) {
@@ -66,6 +70,40 @@
         <div class="glass" style="border-radius:${width * 0.125}px">
           <div class="dp" style="width:${dpW}px;height:${dpH}px;transform:scale(${k})">${screen}</div>
         </div>
+      </div>`;
+  }
+
+  /**
+   * A foldable of `width` canvas px. Unfolded: the near-square inner screen, with the crease down the
+   * middle and the hinge splitting the frame. Folded: the narrow outer screen, hinge side on the left.
+   * `screen` is laid out at FOLD_DP.inner or FOLD_DP.outer; pass the same `dp` to the screen function.
+   */
+  function foldable(screen, { width = 480, folded = false, cls = '', style = '' } = {}) {
+    const dp = folded ? FOLD_DP.outer : FOLD_DP.inner;
+    if (folded) {
+      // Plain body; the hinge side (left) has a slightly thicker frame and tighter corners, like the real thing.
+      const bezel = width * 0.03;
+      const hinge = bezel * 1.5;
+      const k = (width - bezel - hinge) / dp.w;
+      const h = dp.h * k + 2 * bezel;
+      const r = width * 0.13;
+      return `
+        <div class="fold folded ${cls}" style="width:${width}px;height:${h}px;padding:${bezel}px ${bezel}px ${bezel}px ${hinge}px;border-radius:${r * 0.6}px ${r}px ${r}px ${r * 0.6}px;--hinge:${hinge}px;${style}">
+          <div class="glass" style="border-radius:${r * 0.45}px ${r * 0.8}px ${r * 0.8}px ${r * 0.45}px">
+            <div class="dp" style="width:${dp.w}px;height:${dp.h}px;transform:scale(${k})">${screen}</div>
+          </div>
+        </div>`;
+    }
+    const bezel = width * 0.024;
+    const k = (width - 2 * bezel) / dp.w;
+    const h = dp.h * k + 2 * bezel;
+    return `
+      <div class="fold unfolded ${cls}" style="width:${width}px;height:${h}px;padding:${bezel}px;border-radius:${width * 0.055}px;--bezel:${bezel}px;${style}">
+        <div class="glass" style="border-radius:${width * 0.034}px">
+          <div class="dp" style="width:${dp.w}px;height:${dp.h}px;transform:scale(${k})">${screen}</div>
+          <div class="crease"></div>
+        </div>
+        <i class="hinge top"></i><i class="hinge bottom"></i><i class="cam"></i>
       </div>`;
   }
 
@@ -117,7 +155,7 @@
   }
 
   /** Gallery grid. `onTv` is the key of the photo being cast (gets the red outline). */
-  function gallery({ onTv = null, scrollY = 0, statusBar: status = false } = {}) {
+  function gallery({ onTv = null, scrollY = 0, statusBar: status = false, dp = PHONE_DP } = {}) {
     const cells = (items) => items.map((ref) => {
       const p = photo(ref);
       const tvd = p.key === onTv;
@@ -128,7 +166,9 @@
           ${tvd ? `<span class="ontv-ring"></span><span class="ontv-dot">${icon('cast', 14, '#fff')}</span>` : ''}
         </div>`;
     }).join('');
-    const body = S.gallery.map((g) => `<div class="month">${g.month}</div><div class="grid">${cells(g.items)}</div>`).join('');
+    // GridCells.Adaptive(minSize = 88.dp) with 2dp gaps: as many columns as fit, so 4 on a phone.
+    const cols = Math.floor((dp.w + 2) / (88 + 2));
+    const body = S.gallery.map((g) => `<div class="month">${g.month}</div><div class="grid" style="grid-template-columns:repeat(${cols}, 1fr)">${cells(g.items)}</div>`).join('');
     const tvPhoto = onTv ? photo(onTv) : null;
     return `
       <div class="screen gallery">
@@ -160,11 +200,11 @@
   }
 
   /** Full-screen photo viewer, optionally zoomed. */
-  function viewer({ photo: ref, view, chrome = true, statusBar: status = false, pinch = null, pinchIn = false, pinchAlpha = 1 }) {
+  function viewer({ photo: ref, view, chrome = true, statusBar: status = false, pinch = null, pinchIn = false, pinchAlpha = 1, dp = PHONE_DP }) {
     const p = photo(ref);
     return `
       <div class="screen viewer">
-        ${placed(p, DP_W, DP_H, view)}
+        ${placed(p, dp.w, dp.h, view)}
         ${statusBar(status)}
         ${topButtons(chrome)}
         ${pinch ? pinchMarks(pinch, pinchIn, pinchAlpha) : ''}
@@ -173,11 +213,11 @@
   }
 
   /** Video page with its controls showing. `progress` is 0..1. */
-  function video({ photo: ref, position = '0:42', duration = '1:27', progress = 0.48, playing = true, chrome = true, statusBar: status = false, landscape = false }) {
+  function video({ photo: ref, position = '0:42', duration = '1:27', progress = 0.48, playing = true, chrome = true, statusBar: status = false, landscape = false, dp = PHONE_DP }) {
     const p = photo(ref);
     return `
       <div class="screen viewer">
-        ${landscape ? placed(p, DP_H, DP_W) : placed(p, DP_W, DP_H)}
+        ${landscape ? placed(p, dp.h, dp.w) : placed(p, dp.w, dp.h)}
         ${statusBar(status)}
         ${topButtons(chrome)}
         <div class="vplay">${icon(playing ? 'pause' : 'play', 36, '#fff')}</div>
@@ -214,5 +254,5 @@
           <div class="sheet-text"><div class="t">${d.name}</div>${d.note ? `<div class="s">${d.note}</div>` : ''}</div></div>`).join('')}`);
   }
 
-  window.UI = { icon, photo, placed, phone, tv, receiver, gallery, viewer, video, castControls, castPicker };
+  window.UI = { icon, photo, placed, phone, foldable, FOLD_DP, tv, receiver, gallery, viewer, video, castControls, castPicker };
 })();

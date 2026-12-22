@@ -53,6 +53,8 @@ window.STORE = {
   gallery: [
     { month: 'December 2026', items: ['canoe', 'v:fawn', 'village', 'stag', 'pug', '1043', '237', '29', '1036', 'v:1062', '360', '683'] },
     { month: 'November 2026', items: ['castle', '1080', '937', '1016', '652', 'v:951', '1069', '64', '718', '1018', '433', '978', '274', '1084', '883', '488'] },
+    // Below the fold on a phone; fills the taller grid on an unfolded foldable.
+    { month: 'October 2026', items: ['164', '15', '142', 'v:211', '49', '128', '17', '106', '314', '84', '57', '200', 'v:28', '152', '219', '116', '244', '54', '76', '306', '110', '249'] },
   ],
 
   // Phone screenshots, in store order. `look` picks a background above.
@@ -131,6 +133,88 @@ window.STORE = {
     },
   ],
 
+  // Foldable screenshots, rendered to out/foldable/. Same copy and looks as the phone slides.
+  // `size` picks an entry in `sizes`; Play needs one 1:1 and one 4:3 of the unfolded screen,
+  // and one 10:16 of the outer (folded) screen. Others can be 4:3, 3:4, 16:10, 10:16, 1:1, 16:9 or 9:16.
+  // Scenes are in scenes.js, like the phone ones.
+  foldables: [
+    {
+      id: 'fold-01-big-screen',
+      size: 'foldSquare',
+      look: 'night',
+      title: 'Your photos,\n*on the big screen*',
+      sub: 'Cast your gallery to Chromecast and Google TV.',
+      scene: 'foldHero',
+      photo: 'canoe',
+    },
+    {
+      id: 'fold-02-zoom',
+      size: 'foldWide',
+      look: 'cream',
+      title: 'Zoom in and\n*the TV zooms too*',
+      sub: 'Everyone sees the same part of the photo.',
+      scene: 'foldZoom',
+      photo: 'castle',
+      view: { scale: 5, cx: 0.41, cy: 0.55 },
+    },
+    {
+      id: 'fold-03-no-ads',
+      size: 'foldPortrait',
+      look: 'red',
+      title: '*No ads* and\nnothing to unlock',
+      sub: 'Every feature works from the first tap.',
+      scene: 'foldPlain',
+      photo: 'canoe',
+      chips: [
+        { icon: 'check', text: 'No ads' },
+        { icon: 'check', text: 'No subscriptions' },
+        { icon: 'check', text: 'No sign-up' },
+      ],
+    },
+    {
+      id: 'fold-04-video',
+      size: 'foldLandscape',
+      look: 'blush',
+      title: 'Play videos\n*on the TV*',
+      sub: 'Pause and skip ahead from your phone.',
+      scene: 'foldVideo',
+      photo: 'fawn',
+      position: '0:42',
+      duration: '1:27',
+    },
+    {
+      id: 'fold-05-remote',
+      size: 'foldTall',
+      look: 'night',
+      title: 'Your phone is\n*the remote*',
+      sub: 'Pause or turn the volume up from your phone.',
+      scene: 'foldRemote',
+      photo: 'pugVideo',
+      volume: 0.62,
+    },
+    {
+      id: 'fold-06-gallery',
+      size: 'foldWide',
+      look: 'red',
+      title: 'Your whole gallery,\n*ready to cast*',
+      sub: 'Swipe and the TV shows the next one.',
+      scene: 'foldGallery',
+      photo: 'stag',
+    },
+    {
+      id: 'fold-07-wifi',
+      size: 'foldSquare',
+      look: 'cream',
+      title: 'Stays on\n*your Wi-Fi*',
+      sub: 'Photos go straight from your phone to your TV.',
+      scene: 'foldWifi',
+      chips: [
+        { icon: 'lock', text: 'Local network only' },
+        { icon: 'check', text: 'Nothing uploaded' },
+      ],
+    },
+  ],
+
   // Feature graphic (1024 x 500), shown at the top of the listing.
   feature: {
     id: 'feature-graphic',
@@ -171,6 +255,11 @@ window.STORE = {
   // Output sizes. `scale` multiplies the CSS canvas: 540 x 960 at 2 gives Play's 1080 x 1920.
   sizes: {
     phone: { width: 540, height: 960, scale: 2 },
+    foldSquare: { width: 1024, height: 1024, scale: 2 }, // 1:1 unfolded, 2048 x 2048
+    foldWide: { width: 1024, height: 768, scale: 2 }, // 4:3 unfolded, 2048 x 1536
+    foldTall: { width: 600, height: 960, scale: 2 }, // 10:16 folded, 1200 x 1920
+    foldPortrait: { width: 768, height: 1024, scale: 2 }, // 3:4, 1536 x 2048
+    foldLandscape: { width: 1024, height: 640, scale: 2 }, // 16:10, 2048 x 1280
     feature: { width: 1024, height: 500, scale: 1 },
     icon: { width: 512, height: 512, scale: 1 },
     banner: { width: 1280, height: 640, scale: 1 },
