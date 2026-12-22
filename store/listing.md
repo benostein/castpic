@@ -12,30 +12,27 @@ Cast photos and videos to your TV. Zoom in on your phone and the TV follows.
 
 ## Full description
 
-Limit 4,000 characters. The section headings match the screenshot headlines in `config.js`.
+Limit 4,000 characters. Written for what people do with the app, not how it works. Most section headings match the screenshot headlines in `config.js`.
 
 ```
-Show your photos and videos on the TV instead of passing your phone round. Pick your Chromecast or Google TV, tap a photo, and it's on the big screen.
+Show your photos and videos on the TV instead of passing your phone round. Pick your Chromecast or Google TV, tap a photo, and everyone can see it.
 
 Zoom in and the TV zooms too
-Pinch, double-tap or drag on your phone and the TV shows the same part of the photo, even though your phone is portrait and the TV is landscape. Once you zoom in, the TV loads the full-resolution photo so the detail stays sharp.
+Zoom in on your phone and the TV follows, so you can point out the faces in a group shot or the view from the top. It stays sharp however close you get.
 
 Play videos on the TV
-Videos start on the TV straight away. Pause and skip ahead from your phone. If your TV can't play a video's format, CastPic converts it on your phone first.
+Tap a video and it plays on the TV. Pause, skip back and turn it up from your phone.
 
 Your whole gallery
-Photos and videos are grouped by month, with albums and a fast scroller for big libraries. Swipe to the next photo and the TV moves with you.
+Everything on your phone is there, sorted by month, with your albums a tap away. Swipe to the next photo and the TV keeps up.
 
-Your phone is the remote
-While you're casting, your phone's volume buttons change the TV's volume.
-
-Share from other apps
-Share photos and videos to CastPic from Google Photos, Files or WhatsApp, or pick it under "Open with".
+Cast from other apps
+Someone sent a photo on WhatsApp? Share it to CastPic and it's on the TV.
 
 Stays on your Wi-Fi
-Your photos go straight from your phone to your TV over your own network. Nothing is uploaded and there's no account to make.
+Your photos go straight from your phone to the TV. Nothing is uploaded and there's no account to make.
 
-No ads and nothing to unlock. Every feature works from the first tap.
+No ads and nothing to unlock.
 
 Needs Android 9 or later and a Chromecast or Google TV on the same Wi-Fi.
 ```
