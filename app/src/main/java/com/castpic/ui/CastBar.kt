@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
@@ -55,7 +56,7 @@ private val BarHeight = 64.dp
 
 /**
  * One control for casting. Disconnected: a rounded-square button that opens the Cast device
- * picker. Connected: it springs out to a full-width bar showing what's on the TV, with a
+ * picker. Connected: it springs out to a full-width bar (capped and centred on wide screens) showing what's on the TV, with a
  * button that opens the Cast controls (TV volume, stop casting). Pulses while connecting.
  */
 @Composable
@@ -78,6 +79,9 @@ fun CastBar(
         val width by transition.animateDp({ springy }, label = "width") { if (it) fullWidth else FabSize }
         val height by transition.animateDp({ springy }, label = "height") { if (it) BarHeight else FabSize }
         val corner by transition.animateDp({ springy }, label = "corner") { if (it) 22.dp else 18.dp }
+        // On screens wider than the bar (unfolded foldables, tablets) it centres itself as it
+        // grows out of the bottom-right button. On phones the bar fills the width, so this is 0.
+        val centring by transition.animateDp({ springy }, label = "centring") { if (it) (maxWidth - fullWidth) / 2 else 0.dp }
         val colour by transition.animateColor({ tween(250) }, label = "colour") {
             if (it) MaterialTheme.colorScheme.surfaceContainer else Accent
         }
@@ -103,7 +107,7 @@ fun CastBar(
             shape = RoundedCornerShape(corner),
             color = colour,
             shadowElevation = 6.dp,
-            modifier = Modifier.align(Alignment.BottomEnd).size(width, height),
+            modifier = Modifier.align(Alignment.BottomEnd).offset(x = -centring).size(width, height),
         ) {
             Box {
                 val openCastDialog = rememberCastDialog()
