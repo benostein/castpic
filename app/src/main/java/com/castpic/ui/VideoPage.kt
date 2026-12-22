@@ -61,6 +61,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
@@ -90,6 +91,7 @@ import me.saket.telephoto.flick.FlickToDismissState
  *
  * @param poster still frame shown until playback starts (and while casting).
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalTelephotoApi::class)
 @Composable
 fun VideoPage(
