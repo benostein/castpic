@@ -226,6 +226,7 @@ fun previewSize(aspectRatio: Float): DpSize {
 }
 
 /** The frame and its timestamp, shown above the scrubber's thumb while dragging. */
+@OptIn(UnstableApi::class)
 @Composable
 fun ScrubPreviewCard(player: Player?, frame: ImageBitmap?, positionMs: Long, aspectRatio: Float, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(10.dp)
